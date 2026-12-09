@@ -39,3 +39,22 @@
 - 미완료: 실제 구글 계정에서의 배포와 연동은 사용자가 직접 해야 해서 확인하지 못했다.
 
 ---
+## 2026-12-09 19:19 ~ 19:21 (약 2분)
+
+| 항목 | 내용 |
+| --- | --- |
+| 브랜치 | `main` |
+| 작업 디렉터리 | `/Users/kihwan/invite_app` |
+| 변경 규모 | 6 files changed, +627 / -0 |
+| 커밋 | `ba28113` |
+
+### 요청
+- 지금까지 만든 초대장 소스를 GitHub 저장소 `KiHwanY/invite_app` 으로 옮겨 달라는 요청.
+
+### 처리 결과
+- 세션 임시 폴더에 있던 파일을 새 로컬 저장소로 옮기면서 구조를 정리했다. `invite.html` 은 GitHub Pages 에서 바로 열리도록 `index.html` 로, `Code.gs` 는 `apps-script/` 아래로 옮겼다. 임시 폴더의 `SETUP.md` 는 경로와 호스팅 안내(Netlify → GitHub Pages)를 고쳐 `README.md` 로 합쳤다.
+- clasp 로 올릴 때 서울 시간대와 익명 접근 웹 앱 설정이 같이 가도록 `apps-script/appsscript.json` 을, 그리고 `.gitignore` 를 추가했다.
+- `main` 브랜치로 첫 커밋을 만들고 `origin` 을 `https://github.com/KiHwanY/invite_app.git` 으로 설정했다.
+- 미완료: 이 컴퓨터에 GitHub 인증(HTTPS 자격 증명, SSH 키)이 없어 push 하지 못했다. 사용자가 직접 `git push -u origin main` 을 실행해야 한다.
+
+---
