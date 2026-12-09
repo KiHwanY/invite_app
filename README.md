@@ -14,8 +14,26 @@
 | `index.html` | 초대장 페이지. HTML/CSS/JS 한 파일이고 빌드가 필요 없다. |
 | `apps-script/Code.gs` | 구글 시트 저장소 (Google Apps Script 웹 앱) |
 | `apps-script/appsscript.json` | Apps Script 설정 (서울 시간대, 익명 접근 웹 앱) |
+| `dev/server.js` | 로컬 개발 서버. `Code.gs` 를 가짜 시트(`dev/data.json`) 위에서 실행 |
 
 `index.html` 의 `<head>` 에 있는 `window.INVITE_API=''` 가 비어 있으면 예시 모임 하나로 도는 데모 모드이고, Apps Script 웹 앱 URL 을 넣으면 실제 모드가 된다.
+
+## 로컬 개발
+
+Node.js 18 이상만 있으면 되고, 설치할 패키지는 없다.
+
+```bash
+npm run dev
+```
+
+- http://localhost:8787/?e=sample 이 열린다. 다른 포트는 `PORT=9000 npm run dev`.
+- `apps-script/Code.gs` 를 구글 시트 대신 `dev/data.json` 위에서 그대로 실행한다. 구글 배포 없이 응답 저장, 마감, 모임별 명단까지 확인할 수 있다.
+- `index.html` 의 `window.INVITE_API` 는 이 서버가 `/api` 로 바꿔서 내려준다. 파일은 바꾸지 않는다.
+- `dev/data.json` 은 처음 실행할 때 `setup()` 으로 만들어진다. 탭 이름과 행 구조는 아래 시트 구조와 같다. 모임을 추가하거나 응답을 지울 때는 이 파일을 직접 고치면 되고, 서버가 요청마다 다시 읽으므로 새로고침만 하면 된다. `Code.gs` 를 고쳐도 마찬가지다.
+- 처음 상태로 돌리려면 서버를 끄고 `dev/data.json` 을 지운 뒤 다시 실행한다. 이 파일은 커밋되지 않는다.
+- IntelliJ 에서는 `package.json` 의 `dev` 스크립트 옆 실행 버튼으로 띄울 수 있다.
+
+구글 시트와 다른 점: 시트 날짜 셀 대신 `2026-12-22 19:00` 같은 글자나 ISO 시각으로 적는다. 동시 쓰기 잠금은 없다(로컬 한 사람용).
 
 ## 시트 구조
 

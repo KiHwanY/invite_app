@@ -79,3 +79,23 @@
 - 미완료: 실제 구글 계정 배포 후 연동 확인, 커밋·push 는 하지 않았다.
 
 ---
+## 2026-12-09 20:19 ~ 20:21 (약 2분)
+
+| 항목 | 내용 |
+| --- | --- |
+| 브랜치 | `feature/dev-server (from main)` |
+| 작업 디렉터리 | `/Users/kihwan/invite_app` |
+| 변경 규모 | 4 files changed, +196 / -0 |
+| 커밋 | `-` |
+
+### 요청
+- 구글 배포 없이 로컬에서도 응답 저장까지 확인할 수 있게, 테스트에 썼던 가짜 구글 시트 서버를 저장소에 개발용 도구로 넣어 달라는 요청.
+
+### 처리 결과
+- `dev/server.js` 를 추가했다. 실제 `apps-script/Code.gs` 를 Node `vm` 에서 실행하고, `SpreadsheetApp` 등을 가짜로 대신해 `dev/data.json` 에 읽고 쓴다. 손으로 고치기 쉽게 한 줄에 한 행씩 저장하고, `Code.gs` 와 데이터는 요청마다 다시 읽어서 고친 뒤 새로고침만 하면 반영된다. `index.html` 을 내려줄 때 `window.INVITE_API` 를 `/api` 로 바꿔 끼워 파일 수정 없이 실제 모드로 동작한다.
+- 저장소 밖 경로, 숨김 파일, `dev/`·`apps-script/` 폴더, 허용하지 않은 확장자는 내주지 않게 했다. 시간대는 Apps Script 와 같게 `Asia/Seoul` 로 고정했다.
+- 별도 패키지 없이 `npm run dev` 로 띄우도록 `package.json` 을 추가했고, `.gitignore` 에 `dev/data.json` 과 IntelliJ 설정(`.idea/`, `*.iml`)을 넣었다. `README.md` 에 로컬 개발 절차를 추가했다.
+- 서버를 띄워 확인했다: 첫 실행 시 예시 모임 생성, API 주소 주입, 막아야 할 경로 404, 응답 저장과 수식 방지, 실행 중 `dev/data.json` 에 손으로 추가한 모임이 바로 열림, 브라우저 응답 흐름.
+- 미완료: 커밋·push 는 하지 않았다.
+
+---

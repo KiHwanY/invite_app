@@ -1,0 +1,11 @@
+{
+  "name": "invite_app",
+  "private": true,
+  "description": "애니메이션 효과가 들어간 청첩장 모임 참석 여부(RSVP) 웹페이지. 응답은 구글 시트에 저장",
+  "scripts": {
+    "dev": "node dev/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
