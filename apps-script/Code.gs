@@ -1,22 +1,50 @@
 /**
- * 청첩장 모임 RSVP 저장소 (Google Apps Script 웹 앱)
+ * 청첩장 모임 RSVP 저장소 (Google Apps Script 웹 앱) - 여러 모임 지원
  *
- * - 이 스크립트가 붙은 구글 시트의 '응답' 탭에 손님 응답을 쌓는다.
- * - GET  : 응답 명단을 돌려준다. ?id=<기기 id> 를 주면 그 사람 행에 mine:true 를 붙인다.
- * - POST : {id, n, s, p, m} 를 받아 같은 id 의 행을 덮어쓰거나 새로 추가한다.
- * - 기기 id 는 명단에 절대 내보내지 않는다(남의 응답을 덮어쓰지 못하게).
+ * 시트 구성
+ * - '모임' 탭: 모임 한 줄 = 초대장 하나. 주최자가 직접 채운다. 링크는 index.html?e=<id>
+ * - '응답' 탭: 손님 응답. (기기 id, 모임 id) 마다 한 줄이고, 다시 응답하면 그 줄이 바뀐다.
  *
- * 마감 시각은 Apps Script 프로젝트 시간대 기준이다. 프로젝트 설정에서 시간대를 (GMT+09:00) 서울로 맞춘다.
+ * API
+ * - GET  ?e=<모임 id>&id=<기기 id> : 모임 정보, 마감 여부, 그 모임의 응답 명단. 내 응답에는 mine:true.
+ * - POST {e, id, n, s, p, m}       : 응답 저장(덮어쓰기). 저장 후 GET 과 같은 형태로 돌려준다.
+ * - 기기 id 와 다른 모임의 정보는 절대 내보내지 않는다.
+ *
+ * 시간은 Apps Script 프로젝트 시간대(appsscript.json: Asia/Seoul) 기준이다.
+ * 처음 한 번 편집기에서 setup 을 실행하면 두 탭과 예시 모임 한 줄이 만들어진다.
  */
-const SHEET_NAME = '응답';
-const DEADLINE = new Date(2026, 11, 19, 23, 59, 59); // 12월 19일 23:59:59 (월은 0부터 시작)
-const MAX_PLUS = 3;
-const HEAD = ['id', '이름', '상태', '동반', '한마디', '수정 시각'];
+const EVENT_SHEET = '모임';
+const RESP_SHEET = '응답';
+const EVENT_HEAD = ['id', '주최자', '제목', '일시', '장소', '주소', '지도 링크', '응답 마감', '안내 문구', '동반 최대'];
+const RESP_HEAD = ['기기 id', '모임 id', '이름', '상태', '동반', '한마디', '수정 시각'];
 const STATUS = { yes: '갈게요', maybe: '고민 중', no: '못 가요' };
+const DEFAULT_MAX_PLUS = 3;
+const DEADLINE_DAYS_BEFORE = 7; // '응답 마감'을 비워두면 모임 7일 전 밤 11:59 까지
+
+function setup() {
+  const ev = sheet_(EVENT_SHEET, EVENT_HEAD);
+  sheet_(RESP_SHEET, RESP_HEAD);
+  if (ev.getLastRow() < 2) {
+    ev.appendRow([
+      'sample',
+      '민준 & 서연',
+      '우리 결혼해요!\n청첩장 모임',
+      new Date(2026, 11, 26, 18, 30),
+      '성수동 소반',
+      '서울 성동구 연무장길 00, 2층',
+      '',
+      '',
+      '청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요.\n식당 예약 때문에 응답 마감일까지 참석 여부만 알려주세요.',
+      2,
+    ]);
+  }
+}
 
 function doGet(e) {
-  const id = String((e && e.parameter && e.parameter.id) || '');
-  return out_({ ok: true, closed: isClosed_(), list: list_(id) });
+  const p = (e && e.parameter) || {};
+  const ev = event_(String(p.e || ''));
+  if (!ev) return out_({ ok: false, error: '모임을 찾을 수 없어요. 받은 링크를 다시 확인해 주세요' });
+  return out_(view_(ev, String(p.id || '')));
 }
 
 function doPost(e) {
@@ -26,7 +54,9 @@ function doPost(e) {
   } catch (err) {
     return out_({ ok: false, error: '잘못된 요청이에요' });
   }
-  if (isClosed_()) return out_({ ok: false, closed: true, error: '응답이 마감됐어요' });
+  const ev = event_(String(body.e || ''));
+  if (!ev) return out_({ ok: false, error: '모임을 찾을 수 없어요. 받은 링크를 다시 확인해 주세요' });
+  if (new Date() > ev.deadline) return out_({ ok: false, closed: true, error: '응답이 마감됐어요' });
 
   const id = String(body.id || '');
   if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) return out_({ ok: false, error: '잘못된 요청이에요' });
@@ -34,56 +64,112 @@ function doPost(e) {
   if (!n) return out_({ ok: false, error: '이름을 알려주세요' });
   const s = String(body.s || '');
   if (!Object.prototype.hasOwnProperty.call(STATUS, s)) return out_({ ok: false, error: '참석 여부를 골라주세요' });
-  const p = s === 'yes' ? Math.max(0, Math.min(MAX_PLUS, Math.floor(Number(body.p) || 0))) : 0;
+  const plus = s === 'yes' ? Math.max(0, Math.min(ev.maxPlus, Math.floor(Number(body.p) || 0))) : 0;
   const m = clean_(body.m, 80);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    const sh = sheet_();
-    const idx = rows_().findIndex(r => r[0] === id);
-    const row = [id, n, STATUS[s], p, m, new Date()];
+    const sh = sheet_(RESP_SHEET, RESP_HEAD);
+    const idx = rows_(sh, RESP_HEAD.length).findIndex(r => r[0] === id && String(r[1]) === ev.id);
+    const row = [id, ev.id, n, STATUS[s], plus, m, new Date()];
     if (idx >= 0) sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
   } finally {
     lock.releaseLock();
   }
-  return out_({ ok: true, closed: false, list: list_(id) });
+  return out_(view_(ev, id));
 }
 
-function isClosed_() {
-  return new Date() > DEADLINE;
+function view_(ev, id) {
+  return {
+    ok: true,
+    closed: new Date() > ev.deadline,
+    event: {
+      id: ev.id,
+      host: ev.host,
+      title: ev.title,
+      when: ev.when.toISOString(),
+      place: ev.place,
+      address: ev.address,
+      map: ev.map,
+      deadline: ev.deadline.toISOString(),
+      note: ev.note,
+      maxPlus: ev.maxPlus,
+    },
+    list: list_(ev.id, id),
+  };
 }
 
-function sheet_() {
+function event_(eid) {
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(eid)) return null;
+  const r = rows_(sheet_(EVENT_SHEET, EVENT_HEAD), EVENT_HEAD.length).find(r => String(r[0]).trim() === eid);
+  if (!r) return null;
+  const when = toDate_(r[3]);
+  if (!when) return null;
+
+  let deadline = toDate_(r[7]);
+  if (!deadline) {
+    deadline = new Date(when.getTime());
+    deadline.setDate(deadline.getDate() - DEADLINE_DAYS_BEFORE);
+    deadline.setHours(23, 59, 59, 0);
+  } else if (deadline.getHours() === 0 && deadline.getMinutes() === 0 && deadline.getSeconds() === 0) {
+    deadline.setHours(23, 59, 59, 0); // 날짜만 적었으면 그날 밤까지
+  }
+
+  const max = Number(r[9]);
+  const map = String(r[6] || '').trim();
+  return {
+    id: eid,
+    host: String(r[1] || '').trim(),
+    title: String(r[2] || '').trim(),
+    when,
+    place: String(r[4] || '').trim(),
+    address: String(r[5] || '').trim(),
+    map: /^https:\/\//.test(map) ? map : '',
+    deadline,
+    note: String(r[8] || '').trim(),
+    maxPlus: r[9] === '' || isNaN(max) ? DEFAULT_MAX_PLUS : Math.max(0, Math.min(10, Math.floor(max))),
+  };
+}
+
+function list_(eid, id) {
+  const code = label => Object.keys(STATUS).find(k => STATUS[k] === label);
+  return rows_(sheet_(RESP_SHEET, RESP_HEAD), RESP_HEAD.length)
+    .filter(r => r[0] && String(r[1]) === eid && r[2])
+    .map(r => ({
+      n: String(r[2]),
+      s: code(String(r[3])) || 'maybe',
+      p: Number(r[4]) || 0,
+      m: String(r[5] || ''),
+      mine: !!id && r[0] === id,
+    }));
+}
+
+function sheet_(name, head) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(SHEET_NAME);
+  let sh = ss.getSheetByName(name);
   if (!sh) {
-    sh = ss.insertSheet(SHEET_NAME);
-    sh.appendRow(HEAD);
+    sh = ss.insertSheet(name);
+    sh.appendRow(head);
     sh.setFrozenRows(1);
   }
   return sh;
 }
 
-function rows_() {
-  const sh = sheet_();
+function rows_(sh, width) {
   const last = sh.getLastRow();
   if (last < 2) return [];
-  return sh.getRange(2, 1, last - 1, HEAD.length).getValues();
+  return sh.getRange(2, 1, last - 1, width).getValues();
 }
 
-function list_(id) {
-  const code = label => Object.keys(STATUS).find(k => STATUS[k] === label);
-  return rows_()
-    .filter(r => r[0] && r[1])
-    .map(r => ({
-      n: String(r[1]),
-      s: code(String(r[2])) || 'maybe',
-      p: Number(r[3]) || 0,
-      m: String(r[4] || ''),
-      mine: !!id && r[0] === id,
-    }));
+// 시트 날짜 셀은 Date 로, 글자로 적은 '2026-12-26 18:30' 은 프로젝트 시간대 기준으로 읽는다.
+function toDate_(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v.getTime()) ? null : new Date(v.getTime());
+  const s = String(v || '').trim();
+  if (!s) return null;
+  const d = new Date(s.replace(/^(\d{4}-\d{2}-\d{2})\s+/, '$1T'));
+  return isNaN(d.getTime()) ? null : d;
 }
 
 // 줄바꿈·제어문자 제거, 길이 제한, 시트 수식으로 해석되지 않게 앞에 ' 를 붙인다.
