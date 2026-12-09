@@ -114,6 +114,19 @@ h1,.note{white-space:pre-line}
 .wait .info,.wait .badge,.wait .dday,.wait #cardText{visibility:hidden}
 .lost .host,.lost .facts,.lost .note,.lost #rsvp,.lost #guestPanel,.lost #fine,.lost #cardText,.lost .dday{display:none}
 .oops{margin:0 0 22px;color:var(--soft)}
+/* 단계별 노출: card(카드만) → open(모임 정보 + 응답 폼) → done(누가 와요?까지) */
+.tap{display:none;margin:22px 0 0;text-align:center;font:400 19px Jua,sans-serif;color:var(--ink);animation:nudge 1.6s ease-in-out infinite}
+.wrap[data-stage=card]{grid-template-columns:minmax(0,1fr);min-height:100svh;align-content:center}
+.wrap[data-stage=card] .pcol{position:static;width:100%;max-width:420px;margin:0 auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.wrap[data-stage=card] .pcol:hover .poster{transform:translateY(-4px) rotate(-1deg)}
+.wrap[data-stage=card] .poster{transition:transform .2s}
+.wrap[data-stage=card] .tap{display:block}
+.wrap[data-stage=card] .info{display:none}
+.wrap:not([data-stage=done]) #guestPanel{display:none}
+.wrap:not([data-stage=card]) .info,#guestPanel{animation:rise .6s cubic-bezier(.34,1.56,.64,1) both}
+.pcol:focus-visible{outline:3px solid var(--tom);outline-offset:6px;border-radius:30px}
+@keyframes rise{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
+@keyframes nudge{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes land{from{transform:translateY(40px) rotate(-5deg) scale(.94);opacity:0}to{transform:none;opacity:1}}
 @keyframes pop{from{transform:translateY(120px)}to{transform:none}}
 @keyframes tw{0%,100%{transform:scale(.6) rotate(0);opacity:.5}50%{transform:scale(1.05) rotate(20deg);opacity:1}}
@@ -125,8 +138,8 @@ h1,.note{white-space:pre-line}
 </head>
 <body>
 <div class="bg"></div>
-<main class="wrap">
-  <div class="pcol">
+<main class="wrap" id="wrap" data-stage="card">
+  <div class="pcol" id="pcol" role="button" tabindex="0" aria-label="초대장 열기">
     <div class="poster">
       <svg viewBox="0 0 400 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
@@ -171,9 +184,10 @@ h1,.note{white-space:pre-line}
       <span class="badge">초대장 도착!</span>
       <span class="dday" id="dday">D-17</span>
     </div>
+    <p class="tap" aria-hidden="true">카드를 눌러 열어보세요</p>
   </div>
 
-  <div class="info">
+  <div class="info" id="info">
     <p class="host"><span class="duo" id="duo"><i style="--c:#ffd447">민</i><i style="--c:#3ccf9e">서</i></span><span><b id="hostName">민준 &amp; 서연</b>의 초대장</span></p>
     <h1 id="title">우리 결혼해요!
 청첩장 모임</h1>
@@ -273,6 +287,24 @@ const ampm=d=>d.getHours()<12?'오전':'오후';
 const part=d=>{const h=d.getHours();return h<6?'새벽':h<12?'오전':h<17?'오후':'저녁'};
 let closed=false;
 
+/* 단계: card(카드만) → open(정보 + 응답 폼) → done(누가 와요?까지). 뒤로는 가지 않는다. */
+const STAGES=['card','open','done'];
+let stage='card';
+const smooth=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+function setStage(s){
+  if(STAGES.indexOf(s)<=STAGES.indexOf(stage))return;
+  const from=stage;stage=s;$('wrap').dataset.stage=s;
+  if(from==='card'){const p=$('pcol');p.removeAttribute('role');p.removeAttribute('tabindex');p.removeAttribute('aria-label')}
+}
+function openCard(){
+  if(stage!=='card')return;
+  setStage(me?'done':'open');
+  /* 폰에서는 정보가 카드 아래에 붙으므로 그쪽으로 내려준다 */
+  if(matchMedia('(max-width:860px)').matches)requestAnimationFrame(()=>$('info').scrollIntoView({behavior:smooth(),block:'start'}));
+}
+$('pcol').addEventListener('click',openCard);
+$('pcol').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openCard()}});
+
 /* 모임 정보를 화면에 그린다. 값은 모두 textContent 로 넣는다. */
 function applyEvent(ev){
   EV=ev;
@@ -311,6 +343,7 @@ function parseEvent(raw){
 function lost(msg){
   const root=document.documentElement;
   root.classList.remove('wait');root.classList.add('lost');
+  setStage('open');
   $('title').textContent='초대장을 찾을 수 없어요';
   $('oops').textContent=msg;$('oops').hidden=false;
   document.title='초대장을 찾을 수 없어요';
@@ -395,7 +428,10 @@ $('f').addEventListener('submit',e=>{
   err('');
   const ans={n,s:pick,p:pick==='yes'?plus:0,m:$('msg').value.trim()};
   const r=$('go').getBoundingClientRect();
-  const finish=()=>{burst(ans.s,r.left+r.width/2,r.top+r.height/2);showDone(true);render()};
+  const finish=()=>{
+    burst(ans.s,r.left+r.width/2,r.top+r.height/2);showDone(true);render();
+    if(stage!=='done'){setStage('done');setTimeout(()=>$('guestPanel').scrollIntoView({behavior:smooth(),block:'nearest'}),450)}
+  };
   if(!LIVE){me={...ans,t:Date.now()};save();finish();return}
   const go=$('go');go.disabled=true;go.textContent='보내는 중…';
   /* text/plain 본문이라 CORS 사전 요청 없이 Apps Script로 바로 간다 */
@@ -472,7 +508,7 @@ if(LIVE){
       if(!ev){lost(res.error||'모임 정보를 읽지 못했어요.');return}
       applyEvent(ev);state='ok';take(res);
       if(closed)lockForm();
-      if(me)showDone(true);
+      if(me){showDone(true);if(stage==='open')setStage('done')}
       render();
       document.documentElement.classList.remove('wait');
     })
