@@ -78,8 +78,13 @@ npm run dev
 
 ### 3. 호스팅
 
-GitHub Pages: 저장소 **Settings > Pages** 에서 `main` 브랜치의 `/ (root)` 를 고르면 `https://<계정>.github.io/invite_app/` 으로 배포된다.
-무료 계정에서 비공개 저장소는 Pages 를 쓸 수 없으므로, 비공개로 두려면 Netlify 나 Vercel 에 저장소를 연결한다.
+Netlify 에 저장소를 연결해 배포한다 (비공개 저장소도 무료).
+
+1. [app.netlify.com](https://app.netlify.com) 에서 **Add new project > Import an existing project > GitHub** 로 이 저장소를 고른다.
+2. 빌드 설정은 저장소의 `netlify.toml` 을 그대로 쓴다. `index.html` 하나만 `public/` 에 복사해서 배포하므로 `apps-script/`, `dev/`, `WORK_LOG.md` 는 공개되지 않는다.
+3. `main` 에 머지하면 실제 주소가 갱신되고, PR 마다 `deploy-preview-<번호>--<사이트>.netlify.app` 미리보기 주소가 생긴다. 머지 전 핸드폰 확인은 이 주소로 한다.
+
+`window.INVITE_API` 가 비어 있으면 배포해도 예시 모임으로 도는 데모 모드다.
 
 손님에게 보낼 링크: `https://<호스팅 주소>/?e=<모임 id>`
 

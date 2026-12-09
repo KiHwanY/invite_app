@@ -122,3 +122,23 @@
 - 미완료: 커밋하지 않음. 실제 구글 시트 배포 환경에서는 아직 확인하지 않음.
 
 ---
+
+## 2026-12-09 20:33 ~ 20:35 (약 2분)
+
+| 항목 | 내용 |
+| --- | --- |
+| 브랜치 | `feature/dev-server` |
+| 작업 디렉터리 | `/Users/kihwan/invite_app` |
+| 변경 규모 | 3 files changed, +22 / -2 |
+| 커밋 | `-` |
+
+### 요청
+- 핸드폰으로 확인할 수 있도록 PR 을 올리고 Netlify 에 연결.
+
+### 처리 결과
+- `netlify.toml` 을 추가했다. 저장소를 그대로 배포하면 `apps-script/`, `dev/`, `WORK_LOG.md` 까지 공개되므로, 빌드 단계에서 `index.html` 하나만 `public/` 에 복사해 그 폴더만 배포하도록 했다. 기본 보안 헤더(nosniff, Referrer-Policy)도 넣었다.
+- 빌드 결과물 `public/` 을 `.gitignore` 에 추가했고, 빌드 명령을 로컬에서 돌려 `public/index.html` 만 생기는 것을 확인했다.
+- `README.md` 호스팅 절을 GitHub Pages 안내에서 Netlify 연결 절차와 PR 미리보기 주소 안내로 바꿨다.
+- 미완료: Netlify 계정 로그인과 GitHub 연동 승인은 사용자가 직접 해야 한다.
+
+---

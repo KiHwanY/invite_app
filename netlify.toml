@@ -1,0 +1,12 @@
+# Netlify 배포 설정
+# 저장소 전체(apps-script/, dev/, WORK_LOG.md 등)가 공개되지 않도록
+# index.html 하나만 public/ 에 복사해서 그 폴더만 배포한다.
+[build]
+  command = "rm -rf public && mkdir public && cp index.html public/"
+  publish = "public"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
