@@ -1,0 +1,160 @@
+#!/usr/bin/env node
+/**
+ * 로컬 개발 서버: 구글 배포 없이 초대장과 Apps Script 저장소를 함께 띄운다.
+ *
+ * - apps-script/Code.gs 를 그대로 실행하고, 구글 시트 대신 dev/data.json 에 읽고 쓴다.
+ * - index.html 을 내려줄 때 window.INVITE_API 를 이 서버의 /api 로 바꿔 끼운다. 파일 자체는 바꾸지 않는다.
+ * - Code.gs 와 data.json 은 요청마다 다시 읽는다. 고치고 새로고침하면 바로 반영된다.
+ *
+ * 실행: npm run dev  (또는 node dev/server.js)
+ * 포트 변경: PORT=9000 npm run dev
+ * 초기화: 서버를 끄고 dev/data.json 을 지운 뒤 다시 실행
+ */
+process.env.TZ = 'Asia/Seoul'; // Apps Script 프로젝트 시간대와 맞춘다
+
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const CODE = path.join(ROOT, 'apps-script', 'Code.gs');
+const DATA = path.join(__dirname, 'data.json');
+const PORT = Number(process.env.PORT) || 8787;
+const MAX_BODY = 16 * 1024;
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+/* ---------- 가짜 구글 시트 (dev/data.json) ---------- */
+
+function loadData() {
+  try {
+    return JSON.parse(fs.readFileSync(DATA, 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return {};
+    throw new Error(`dev/data.json 을 읽지 못했어요 (${e.message})`);
+  }
+}
+
+// 한 줄에 한 행씩 써서 손으로 고치기 쉽게 한다.
+function saveData(data) {
+  const tabs = Object.entries(data).map(([name, rows]) =>
+    `  ${JSON.stringify(name)}: [\n${rows.map(r => '    ' + JSON.stringify(r)).join(',\n')}\n  ]`);
+  fs.writeFileSync(DATA, `{\n${tabs.join(',\n')}\n}\n`);
+}
+
+const isDate = v => Object.prototype.toString.call(v) === '[object Date]';
+const toCell = v => (isDate(v) ? v.toISOString() : v);
+// 시트처럼: 빈 칸은 '', 앞의 ' (텍스트 표시)는 읽을 때 떼어낸다.
+const fromCell = v => (v === undefined || v === null ? '' : typeof v === 'string' && v.startsWith("'") ? v.slice(1) : v);
+
+// Code.gs 를 새 컨텍스트에서 실행하고 fn(ctx) 결과를 돌려준다. 시트가 바뀌었으면 저장한다.
+function run(fn) {
+  const data = loadData();
+  let dirty = false;
+  const sheet = name => {
+    const rows = data[name];
+    return {
+      appendRow: r => { rows.push(r.map(toCell)); dirty = true; },
+      getLastRow: () => rows.length,
+      setFrozenRows() {},
+      getRange: (row, col, nr, nc) => ({
+        getValues: () => rows.slice(row - 1, row - 1 + nr).map(r => Array.from({ length: nc }, (_, i) => fromCell(r[col - 1 + i]))),
+        setValues: v => { v.forEach((r, i) => { rows[row - 1 + i] = r.map(toCell); }); dirty = true; },
+      }),
+    };
+  };
+  const ctx = {
+    console,
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ({
+        getSheetByName: n => (Array.isArray(data[n]) ? sheet(n) : null),
+        insertSheet: n => { data[n] = []; dirty = true; return sheet(n); },
+      }),
+    },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ content: s, setMimeType() { return this; } }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(CODE, 'utf8'), ctx, { filename: 'apps-script/Code.gs' });
+  const out = fn(ctx);
+  if (dirty) saveData(data);
+  return out;
+}
+
+/* ---------- HTTP ---------- */
+
+function send(res, status, type, body) {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+  res.end(body);
+}
+
+function api(req, res, url) {
+  const json = out => send(res, 200, 'application/json; charset=utf-8', out.content);
+  if (req.method === 'GET') return json(run(ctx => ctx.doGet({ parameter: Object.fromEntries(url.searchParams) })));
+  if (req.method !== 'POST') return send(res, 405, 'text/plain; charset=utf-8', 'GET, POST 만 받아요');
+  let body = '';
+  req.on('data', c => {
+    body += c;
+    if (body.length > MAX_BODY) { send(res, 413, 'text/plain; charset=utf-8', '요청이 너무 커요'); req.destroy(); }
+  });
+  req.on('end', () => {
+    if (res.writableEnded) return;
+    try {
+      json(run(ctx => ctx.doPost({ postData: { contents: body } })));
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+}
+
+function file(res, pathname) {
+  let rel;
+  try {
+    rel = decodeURIComponent(pathname === '/' ? '/index.html' : pathname);
+  } catch (e) {
+    return send(res, 400, 'text/plain; charset=utf-8', '잘못된 주소예요');
+  }
+  const abs = path.resolve(ROOT, '.' + rel);
+  const parts = path.relative(ROOT, abs).split(path.sep);
+  const type = TYPES[path.extname(abs).toLowerCase()];
+  // 저장소 밖, 숨김 파일(.git 등), 서버·스크립트 폴더, 목록에 없는 확장자는 내주지 않는다.
+  const hidden = parts.some(p => p.startsWith('.')) || ['dev', 'apps-script', 'node_modules'].includes(parts[0]);
+  if (!abs.startsWith(ROOT + path.sep) || hidden || !type || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    return send(res, 404, 'text/plain; charset=utf-8', '없는 파일이에요');
+  }
+  let body = fs.readFileSync(abs);
+  if (rel === '/index.html') body = body.toString('utf8').replace(/window\.INVITE_API\s*=\s*(['"]).*?\1;/, "window.INVITE_API='/api';");
+  send(res, 200, type, body);
+}
+
+function fail(res, e) {
+  console.error(e);
+  if (!res.headersSent) send(res, 500, 'text/plain; charset=utf-8', '서버 오류: ' + e.message);
+}
+
+http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  try {
+    if (url.pathname === '/api') api(req, res, url);
+    else file(res, url.pathname);
+  } catch (e) {
+    fail(res, e);
+  }
+}).listen(PORT, '127.0.0.1', () => {
+  run(ctx => ctx.setup()); // 처음이면 모임·응답 탭과 예시 모임을 만든다
+  const ids = (loadData()['모임'] || []).slice(1).map(r => String(r[0])).filter(Boolean);
+  console.log(`초대장 로컬 서버가 켜졌어요 (Code.gs 는 가짜 시트 dev/data.json 을 써요)`);
+  ids.forEach(id => console.log(`  http://localhost:${PORT}/?e=${encodeURIComponent(id)}`));
+  console.log('모임 추가·응답 확인은 dev/data.json 에서 해요. 끄려면 Ctrl+C');
+}).on('error', e => {
+  console.error(e.code === 'EADDRINUSE' ? `${PORT} 포트를 이미 쓰고 있어요. PORT=9000 npm run dev 처럼 다른 포트로 실행해 주세요.` : e.message);
+  process.exit(1);
+});

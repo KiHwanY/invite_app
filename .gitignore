@@ -3,3 +3,13 @@ node_modules/
 .env
 .env.*
 .clasprc.json
+
+# 로컬 개발 서버 데이터 (npm run dev)
+dev/data.json
+
+# IntelliJ 프로젝트 설정
+.idea/
+*.iml
+
+# Netlify 빌드 결과물
+public/
