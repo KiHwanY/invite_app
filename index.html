@@ -8,6 +8,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<script>
+/* 설정: 구글 Apps Script 웹 앱 URL(…/exec). 모임은 링크의 ?e=<모임 id> 로 고른다.
+   비워두면 예시 모임 하나로 도는 데모 모드. */
+window.INVITE_API='';
+if(window.INVITE_API)document.documentElement.classList.add('wait');
+</script>
 <style>
 /* VOICE occasion: a playful, warm party invite among friends
    IDEA a party invitation card popping out of an envelope, covered in stickers (event-invite page style)
@@ -103,6 +109,11 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;max-width:calc(100% - 32px)}
 .toast.on{transform:translate(-50%,0)}
+h1,.note{white-space:pre-line}
+.duo[hidden]{display:none}
+.wait .info,.wait .badge,.wait .dday,.wait #cardText{visibility:hidden}
+.lost .host,.lost .facts,.lost .note,.lost #rsvp,.lost #guestPanel,.lost #fine,.lost #cardText,.lost .dday{display:none}
+.oops{margin:0 0 22px;color:var(--soft)}
 @keyframes land{from{transform:translateY(40px) rotate(-5deg) scale(.94);opacity:0}to{transform:none;opacity:1}}
 @keyframes pop{from{transform:translateY(120px)}to{transform:none}}
 @keyframes tw{0%,100%{transform:scale(.6) rotate(0);opacity:.5}50%{transform:scale(1.05) rotate(20deg);opacity:1}}
@@ -137,8 +148,10 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
             <circle cx="220" cy="200" r="30" fill="none" stroke="#2b0f1c" stroke-width="14"/>
             <circle cx="220" cy="200" r="30" fill="none" stroke="#ffe27a" stroke-width="8"/>
             <path d="M220 158l-11 10 11 12 11-12z" fill="#bfefff" stroke="#2b0f1c" stroke-width="3" stroke-linejoin="round"/>
-            <text x="200" y="285" text-anchor="middle" font-family="Jua, sans-serif" font-size="44" fill="#2b0f1c">12.26</text>
-            <text x="200" y="314" text-anchor="middle" font-family="Jua, sans-serif" font-size="17" fill="#ff5442">토요일 저녁 6:30</text>
+            <g id="cardText">
+              <text id="cDate" x="200" y="285" text-anchor="middle" font-family="Jua, sans-serif" font-size="44" fill="#2b0f1c">12.26</text>
+              <text id="cTime" x="200" y="314" text-anchor="middle" font-family="Jua, sans-serif" font-size="17" fill="#ff5442">토요일 저녁 6:30</text>
+            </g>
           </g>
         </g>
         <path d="M58 318L200 400L342 318V450Q342 460 332 460H68Q58 460 58 450Z" fill="#ffd447" stroke="#2b0f1c" stroke-width="4" stroke-linejoin="round"/>
@@ -161,14 +174,16 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
   </div>
 
   <div class="info">
-    <p class="host"><span class="duo"><i style="--c:#ffd447">민</i><i style="--c:#3ccf9e">서</i></span><span><b>민준 &amp; 서연</b>이 초대했어요</span></p>
-    <h1>우리 결혼해요!<br>청첩장 모임</h1>
+    <p class="host"><span class="duo" id="duo"><i style="--c:#ffd447">민</i><i style="--c:#3ccf9e">서</i></span><span><b id="hostName">민준 &amp; 서연</b>의 초대장</span></p>
+    <h1 id="title">우리 결혼해요!
+청첩장 모임</h1>
+    <p class="oops" id="oops" hidden></p>
     <dl class="facts">
-      <div><dt>언제</dt><dd>12월 26일 토요일 오후 6:30</dd></div>
-      <div><dt>어디서</dt><dd>성수동 소반 <span class="sub">서울 성동구 연무장길 00, 2층 · <a href="https://map.naver.com/p/search/%EC%84%B1%EC%88%98%EB%8F%99">지도 보기</a></span></dd></div>
-      <div><dt>응답 마감</dt><dd>12월 19일 토요일까지<span class="left" id="left">10일 남음</span></dd></div>
+      <div><dt>언제</dt><dd id="fWhen">12월 26일 토요일 오후 6:30</dd></div>
+      <div><dt>어디서</dt><dd><span id="fPlace">성수동 소반</span> <span class="sub"><span id="fAddr">서울 성동구 연무장길 00, 2층</span> · <a id="fMap" href="https://map.naver.com/p/search/%EC%84%B1%EC%88%98%EB%8F%99">지도 보기</a></span></dd></div>
+      <div><dt>응답 마감</dt><dd><span id="fDl">12월 19일 토요일까지</span><span class="left" id="left">10일 남음</span></dd></div>
     </dl>
-    <p class="note">청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요. 맛있는 거 먹으면서 그동안 못 한 얘기 나눠요. 식당 예약 때문에 <b>모임 일주일 전인 19일까지</b> 참석 여부만 알려주세요.</p>
+    <p class="note" id="note">청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요. 맛있는 거 먹으면서 그동안 못 한 얘기 나눠요. 식당 예약 때문에 모임 일주일 전인 19일까지 참석 여부만 알려주세요.</p>
 
     <section class="panel" id="rsvp">
       <form id="f" novalidate>
@@ -195,7 +210,7 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="guestPanel">
       <div class="ghead"><h2>누가 와요?</h2><button type="button" class="ghost" id="copy">명단 복사</button></div>
       <p class="total" id="total"></p>
       <div class="chips" id="chips">
@@ -215,10 +230,13 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 <div class="toast" id="toast" role="status"></div>
 <script>
 {
-/* 구글 Apps Script 웹 앱 URL(…/exec)을 넣으면 응답이 구글 시트에 저장된다. 비워두면 예시 데이터로 도는 데모 모드. */
-const API='';
+/* API 주소는 <head>의 window.INVITE_API 에서 설정한다 */
+const API=String(window.INVITE_API||'');
 const LIVE=!!API;
-const EVENT=new Date(2026,11,26),DEADLINE=new Date(2026,11,19,23,59,59);
+const EID=new URLSearchParams(location.search).get('e')||'';
+/* 데모 모드에서 쓰는 예시 모임. 실제 모임 정보는 시트의 '모임' 탭에 적는다. */
+const DEMO={host:'민준 & 서연',title:'우리 결혼해요!\n청첩장 모임',when:new Date(2026,11,26,18,30),place:'성수동 소반',address:'서울 성동구 연무장길 00, 2층',map:'',deadline:new Date(2026,11,19,23,59,59),note:'청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요. 맛있는 거 먹으면서 그동안 못 한 얘기 나눠요. 식당 예약 때문에 모임 일주일 전인 19일까지 참석 여부만 알려주세요.',maxPlus:3};
+let EV=DEMO;
 const L={yes:'갈게요',maybe:'고민 중',no:'못 가요'};
 const COL=['#ffd447','#3ccf9e','#ff8fb1','#8f7bff','#6ec6ff','#ffb067'];
 const seed=[
@@ -248,10 +266,55 @@ const face=s=>{
 
 const now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
 const dayDiff=d=>Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-today)/864e5);
-const toEvent=dayDiff(EVENT),toDl=dayDiff(DEADLINE);
-let closed=now>DEADLINE;
-$('dday').textContent=toEvent>0?'D-'+toEvent:toEvent===0?'D-DAY':'끝!';
-$('left').textContent=closed?'마감됐어요':toDl===0?'오늘 마감':toDl+'일 남음';
+const WD=['일','월','화','수','목','금','토'];
+const md=d=>`${d.getMonth()+1}월 ${d.getDate()}일 ${WD[d.getDay()]}요일`;
+const clock=d=>{const h=d.getHours()%12||12,m=d.getMinutes();return m?`${h}:${String(m).padStart(2,'0')}`:`${h}시`};
+const ampm=d=>d.getHours()<12?'오전':'오후';
+const part=d=>{const h=d.getHours();return h<6?'새벽':h<12?'오전':h<17?'오후':'저녁'};
+let closed=false;
+
+/* 모임 정보를 화면에 그린다. 값은 모두 textContent 로 넣는다. */
+function applyEvent(ev){
+  EV=ev;
+  const parts=ev.host.split(/\s*(?:&|,|·|\+)\s*/).filter(Boolean).slice(0,2);
+  $('duo').replaceChildren(...parts.map((p,i)=>{const el=document.createElement('i');el.style.setProperty('--c',i?'#3ccf9e':'#ffd447');el.textContent=[...p][0];return el}));
+  $('duo').hidden=!parts.length;
+  $('hostName').textContent=ev.host||'주최자';
+  $('title').textContent=ev.title||'모임 초대장';
+  document.title=(ev.title||'모임 초대장').replace(/\s*\n\s*/g,' ');
+  $('cDate').textContent=`${ev.when.getMonth()+1}.${ev.when.getDate()}`;
+  $('cTime').textContent=`${WD[ev.when.getDay()]}요일 ${part(ev.when)} ${clock(ev.when)}`;
+  $('fWhen').textContent=`${md(ev.when)} ${ampm(ev.when)} ${clock(ev.when)}`;
+  $('fPlace').textContent=ev.place||'장소 미정';
+  $('fAddr').textContent=ev.address;
+  $('fAddr').hidden=!ev.address;
+  $('fMap').href=ev.map||'https://map.naver.com/p/search/'+encodeURIComponent((ev.place+' '+ev.address).trim());
+  $('fDl').textContent=md(ev.deadline)+'까지';
+  $('note').textContent=ev.note;
+  $('note').hidden=!ev.note;
+  const toEvent=dayDiff(ev.when),toDl=dayDiff(ev.deadline);
+  closed=closed||new Date()>ev.deadline;
+  $('dday').textContent=toEvent>0?'D-'+toEvent:toEvent===0?'D-DAY':'끝!';
+  $('left').textContent=closed?'마감됐어요':toDl===0?'오늘 마감':toDl+'일 남음';
+  plus=Math.min(plus,ev.maxPlus);
+}
+/* 서버가 준 모임 정보를 검사해서 화면용 객체로 바꾼다 */
+function parseEvent(raw){
+  if(!raw||typeof raw!=='object')return null;
+  const s=v=>typeof v==='string'?v:'';
+  const when=new Date(s(raw.when)),deadline=new Date(s(raw.deadline));
+  if(isNaN(when)||isNaN(deadline))return null;
+  const map=s(raw.map);
+  return {host:s(raw.host),title:s(raw.title),when,place:s(raw.place),address:s(raw.address),map:/^https:\/\//.test(map)?map:'',deadline,note:s(raw.note),maxPlus:Math.max(0,Math.floor(Number(raw.maxPlus))||0)};
+}
+/* 링크가 틀렸거나 모임이 없을 때 */
+function lost(msg){
+  const root=document.documentElement;
+  root.classList.remove('wait');root.classList.add('lost');
+  $('title').textContent='초대장을 찾을 수 없어요';
+  $('oops').textContent=msg;$('oops').hidden=false;
+  document.title='초대장을 찾을 수 없어요';
+}
 
 let me=null;
 if(!LIVE){try{me=JSON.parse(localStorage.getItem('rsvp-me-v1'))}catch(e){}}
@@ -291,7 +354,7 @@ function render(){
     b.setAttribute('aria-pressed',String(b.dataset.s===pick));
     b.querySelector('small').textContent=cnt[b.dataset.s]+'명';
   });
-  $('plusRow').hidden=pick!=='yes';
+  $('plusRow').hidden=pick!=='yes'||EV.maxPlus<1;
   $('pv').textContent=plus;
   $('total').innerHTML=`예상 인원 <b>${cnt.yes+pl}명</b> · 갈게요 ${cnt.yes}명에 동반 ${pl}명`;
   document.querySelectorAll('#chips button').forEach(b=>{
@@ -316,13 +379,13 @@ function showDone(on){
   if(!on)return;
   $('dface').innerHTML=face(me.s);
   $('dtitle').textContent={yes:`${me.n}님, 그날 만나요!`,maybe:`${me.n}님, 천천히 고민해요`,no:`${me.n}님, 아쉽지만 다음에 봐요`}[me.s];
-  $('dsub').textContent={yes:me.p?`동반 ${me.p}명까지 자리 잡아둘게요.`:'자리 잡아둘게요.',maybe:'12월 19일까지 답변을 바꿔 주면 돼요.',no:'마음만으로도 고마워요.'}[me.s];
+  $('dsub').textContent={yes:me.p?`동반 ${me.p}명까지 자리 잡아둘게요.`:'자리 잡아둘게요.',maybe:`${EV.deadline.getMonth()+1}월 ${EV.deadline.getDate()}일까지 답변을 바꿔 주면 돼요.`,no:'마음만으로도 고마워요.'}[me.s];
 }
 
 const err=t=>{$('err').textContent=t};
 document.querySelectorAll('.opt').forEach(b=>b.addEventListener('click',()=>{pick=b.dataset.s;if(pick!=='yes')plus=0;err('');render()}));
 $('pm').addEventListener('click',()=>{plus=Math.max(0,plus-1);render()});
-$('pp').addEventListener('click',()=>{plus=Math.min(3,plus+1);render()});
+$('pp').addEventListener('click',()=>{plus=Math.min(EV.maxPlus,plus+1);render()});
 $('f').addEventListener('submit',e=>{
   e.preventDefault();
   if(closed)return;
@@ -336,10 +399,11 @@ $('f').addEventListener('submit',e=>{
   if(!LIVE){me={...ans,t:Date.now()};save();finish();return}
   const go=$('go');go.disabled=true;go.textContent='보내는 중…';
   /* text/plain 본문이라 CORS 사전 요청 없이 Apps Script로 바로 간다 */
-  fetch(API,{method:'POST',body:JSON.stringify({id:myId,...ans})})
+  fetch(API,{method:'POST',body:JSON.stringify({e:EID,id:myId,...ans})})
     .then(x=>x.json())
     .then(res=>{
       if(!res.ok){if(res.closed)lockForm();err(res.error||'저장하지 못했어요. 다시 시도해 주세요');return}
+      const ev=parseEvent(res.event);if(ev)applyEvent(ev);
       state='ok';take(res);finish();
     })
     .catch(()=>err('인터넷 연결을 확인하고 다시 보내 주세요'))
@@ -355,7 +419,7 @@ let tt=0;
 const toast=t=>{const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),2200)};
 $('copy').addEventListener('click',()=>{
   const list=all();let pl=0;
-  const lines=['yes','maybe','no'].map(s=>{const g=list.filter(x=>x.s===s);if(s==='yes')g.forEach(x=>pl+=x.p||0);return `${L[s]} ${g.length}명: `+(g.map(x=>x.n+(x.p?`(+${x.p})`:'')).join(', ')||'-')});
+  const lines=[document.title,...['yes','maybe','no'].map(s=>{const g=list.filter(x=>x.s===s);if(s==='yes')g.forEach(x=>pl+=x.p||0);return `${L[s]} ${g.length}명: `+(g.map(x=>x.n+(x.p?`(+${x.p})`:'')).join(', ')||'-')})];
   lines.push(`예상 인원 ${list.filter(x=>x.s==='yes').length+pl}명`);
   try{navigator.clipboard.writeText(lines.join('\n')).then(()=>toast('명단을 복사했어요'),()=>toast('복사가 막혀 있어요. 화면에서 확인해 주세요'))}catch(e){toast('복사가 막혀 있어요. 화면에서 확인해 주세요')}
 });
@@ -397,15 +461,25 @@ function lockForm(){
   $('edit').disabled=true;
   $('left').textContent='마감됐어요';
 }
-if(closed)lockForm();
 if(LIVE){
   $('fine').textContent='응답은 주최자의 구글 시트에 저장되고, 이 링크를 받은 사람에게 명단과 한마디가 보여요.';
   render();
-  fetch(API+'?id='+encodeURIComponent(myId))
+  if(!EID)lost('모임 링크가 올바르지 않아요. 받은 링크를 그대로 열어 주세요.');
+  else fetch(API+'?e='+encodeURIComponent(EID)+'&id='+encodeURIComponent(myId))
     .then(x=>x.json())
-    .then(res=>{state='ok';take(res);if(closed)lockForm();if(me)showDone(true);render()})
-    .catch(()=>{state='fail';render()});
+    .then(res=>{
+      const ev=res.ok&&parseEvent(res.event);
+      if(!ev){lost(res.error||'모임 정보를 읽지 못했어요.');return}
+      applyEvent(ev);state='ok';take(res);
+      if(closed)lockForm();
+      if(me)showDone(true);
+      render();
+      document.documentElement.classList.remove('wait');
+    })
+    .catch(()=>lost('초대장을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'));
 }else{
+  applyEvent(DEMO);
+  if(closed)lockForm();
   if(me)showDone(true);
   render();
 }
