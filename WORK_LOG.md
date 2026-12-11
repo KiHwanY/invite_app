@@ -294,7 +294,7 @@
 | 브랜치 | `feature/speed (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 6 files changed, +186 / -46 |
-| 커밋 | `-` |
+| 커밋 | `80d470b` |
 
 ### 요청
 - 관리자 로그인, 카카오 관련 기능을 포함한 전반적인 테스트와, 시급한 속도 개선.
