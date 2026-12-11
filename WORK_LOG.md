@@ -339,7 +339,7 @@
 | 브랜치 | `feature/instant-invite (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 5 files changed, +108 / -22 |
-| 커밋 | `-` |
+| 커밋 | `c981a8a` |
 
 ### 요청
 - 초대장 첫 진입 시 카드(날짜·D-day 등) 내용이 너무 늦게 나옴.
