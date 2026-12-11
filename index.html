@@ -14,6 +14,15 @@ window.INVITE_API='https://script.google.com/macros/s/AKfycbx7PskyBRgepT5ZzvsdRc
 /* 카카오맵 JavaScript 키. 넣으면 '어디서' 주소 아래에 지도가 나온다. 브라우저에 공개되는 키라서
    카카오 개발자 사이트의 플랫폼 > Web 에 등록한 도메인에서만 동작한다. 비워두면 지도 칸을 숨긴다. */
 window.KAKAO_JS_KEY='27166ebf6f6b5cc1fe2d6532cd9218da';
+/* 모임 정보 + 명단 읽기. 카카오 로그인 중이면 토큰을 본문에 실어(POST view) 내 카카오 계정의 응답을 '나'로 받는다.
+   토큰이 없거나 예전 Apps Script 라 view 를 모르면 GET 으로 읽는다 (이 기기의 응답이 '나') */
+window.loadView=function(api,e,id){
+  let t='';
+  try{const l=JSON.parse(localStorage.getItem('rsvp-kakao-v1'));if(l&&l.t&&l.x>Date.now())t=l.t}catch(err){}
+  const get=()=>fetch(api+'?e='+encodeURIComponent(e)+'&id='+encodeURIComponent(id)).then(x=>x.json());
+  if(!t)return get();
+  return fetch(api,{method:'POST',body:JSON.stringify({action:'view',e,id,t})}).then(x=>x.json()).then(r=>r&&r.ok?r:get());
+};
 if(window.INVITE_API){
   document.documentElement.classList.add('wait');
   /* 속도: 모임 정보 요청을 글꼴·스타일보다 먼저 시작한다. 본문 스크립트는 이 요청(window.FIRST)을 이어받는다 */
@@ -22,7 +31,7 @@ if(window.INVITE_API){
     const e=q.get('e')||(q.has('state')&&(q.has('code')||q.has('error'))?(q.get('state')||'').split('.').slice(1).join('.'):'');
     let id=localStorage.getItem('rsvp-id-v1');
     if(!id){id=crypto.randomUUID();localStorage.setItem('rsvp-id-v1',id)}
-    if(e)window.FIRST={e,id,p:fetch(window.INVITE_API+'?e='+encodeURIComponent(e)+'&id='+encodeURIComponent(id)).then(x=>x.json())};
+    if(e)window.FIRST={e,id,p:window.loadView(window.INVITE_API,e,id)};
   }catch(err){}
 }
 </script>
@@ -790,7 +799,7 @@ $('edForm').addEventListener('submit',e=>{
     afterEdit({...raw,when,deadline},null);return;
   }
   const b=$('edSave');b.disabled=true;b.textContent='저장하는 중…';
-  fetch(API,{method:'POST',body:JSON.stringify({action:'edit',e:EID,key:edKey,id:myId,event:raw})})
+  fetch(API,{method:'POST',body:JSON.stringify({action:'edit',e:EID,key:edKey,id:myId,t:login?login.t:'',event:raw})})
     .then(x=>x.json())
     .then(res=>{
       if(res.ok){const ev=parseEvent(res.event);if(ev){remember(res);afterEdit(ev,res);return}edErr('저장은 됐지만 화면을 다시 그리지 못했어요. 새로고침해 주세요');return}
@@ -824,7 +833,7 @@ if(LIVE){
       showDone(true);setStage('done');render();$('saving').hidden=false;
       const r=$('go').getBoundingClientRect();burst(pre.s,r.left+r.width/2,r.top+r.height/2);
     }else preOk=false; /* 미리 보여주지 않았다 */
-    const F=window.FIRST,first=F&&F.e===EID&&F.id===myId?F.p:fetch(API+'?e='+encodeURIComponent(EID)+'&id='+encodeURIComponent(myId)).then(x=>x.json());
+    const F=window.FIRST,first=F&&F.e===EID&&F.id===myId?F.p:window.loadView(API,EID,myId);
     Promise.all([first,back])
     .then(([res,b])=>{
       /* 명단이 오기 전에 이미 보냈으면, 보낸 답이 빠진 옛 명단으로 덮지 않는다 (보내기 응답이 새 명단을 준다) */
