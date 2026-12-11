@@ -384,7 +384,7 @@
 | 브랜치 | `feature/kakao-photo (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 5 files changed, +54 / -17 |
-| 커밋 | `-` |
+| 커밋 | `d316442` |
 
 ### 요청
 - 응답 폼 아래 "카카오 이름은 주최자만 봐요." 문구 제거.
