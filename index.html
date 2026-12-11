@@ -664,7 +664,9 @@ function goLogin(ans){
   const go=$('go');go.disabled=true;go.textContent='카카오 로그인으로 가는 중…';
   if(window.DEV_FAKE_KAKAO){location.href='/?code=dev-1&state='+encodeURIComponent(st);return} /* 로컬 개발 서버 전용 */
   loadKakao()
-    .then(()=>Kakao.Auth.authorize({redirectUri:location.origin+'/',state:st,...(switchAccount?{prompt:'login'}:{})}))
+    /* scope: 닉네임·프로필 사진을 매번 요청한다. 동의항목을 나중에 필수로 바꿔도 이미 연결된 계정에는 카카오가 저절로 묻지 않아서,
+       요청해야 빠진 항목(예: 프로필 사진)만 추가 동의 화면으로 묻는다. 이미 동의한 항목은 다시 묻지 않는다 */
+    .then(()=>Kakao.Auth.authorize({redirectUri:location.origin+'/',state:st,scope:'profile_nickname,profile_image',...(switchAccount?{prompt:'login'}:{})}))
     .catch(()=>{go.disabled=false;showLogin();err('카카오 로그인을 열지 못했어요. 잠시 뒤 다시 눌러 주세요')});
 }
 /* 카카오에서 돌아왔을 때: 로그인을 마치고, 적어 두었던 답을 돌려준다 */
