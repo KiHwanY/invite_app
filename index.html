@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>청첩장 모임 초대장</title>
-<meta name="claude:search" content="파티 초대 서비스처럼 만든 청첩장 모임 초대장 겸 참석 응답 페이지. 봉투에서 카드가 튀어나오는 토마토색 포스터 옆에 일시, 장소, 응답 마감일이 있고, 갈게요·고민 중·못 가요 스티커 버튼으로 참석 여부와 동반 인원, 한마디를 남긴다. 응답하면 색종이가 터지고 참석자 명단과 예상 인원이 바로 바뀐다. RSVP, 모임 초대장, 이벤트 페이지.">
+<meta name="claude:search" content="파티 초대 서비스처럼 만든 청첩장 모임 초대장 겸 참석 응답 페이지. 봉투에서 카드가 튀어나오는 토마토색 포스터 옆에 일시, 장소, 응답 마감일이 있고, 갈게요·고민 중·못 가요 스티커 버튼으로 참석 여부와 한마디를 남긴다. 응답하면 색종이가 터지고 참석자 명단이 바로 바뀐다. 응답 마감 뒤에는 누구나 명단을 볼 수 있다. RSVP, 모임 초대장, 이벤트 페이지.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
@@ -66,12 +66,6 @@ label{display:block;font-weight:700;margin:0 0 6px;font-size:15px}
 .optl{font-weight:400;color:var(--soft)}
 input,textarea{width:100%;font:16px 'Noto Sans KR',sans-serif;color:var(--ink);background:var(--field);border:2px solid var(--line);border-radius:14px;padding:11px 14px;margin-bottom:16px;resize:vertical}
 input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--tom);outline-offset:2px}
-.plus{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-4px 0 16px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--tom) 12%,var(--panel))}
-.plus[hidden]{display:none}
-.plus span{font-weight:700;font-size:15px}
-.step{display:flex;align-items:center;gap:6px}
-.step button{width:44px;height:44px;border-radius:50%;border:2.5px solid var(--plum);background:var(--panel);color:var(--ink);font:22px/1 Jua,sans-serif;cursor:pointer}
-.step output{width:2.2em;text-align:center;font:400 22px Jua,sans-serif}
 .err{color:var(--tom);font-weight:700;min-height:1.4em;margin:-6px 0 8px;font-size:15px}
 .go{width:100%;min-height:56px;border:3px solid var(--plum);border-radius:999px;background:var(--tom);color:#fff;font:400 22px Jua,sans-serif;cursor:pointer;box-shadow:4px 4px 0 var(--hard);transition:transform .1s,box-shadow .1s}
 .go:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--hard)}
@@ -96,7 +90,6 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .bd{position:absolute;right:-6px;bottom:-4px;width:24px;height:24px}
 .gn{font-size:14px;font-weight:500;line-height:1.3}
 .gn em{font-style:normal;font-size:12px;background:var(--tom);color:#fff;border-radius:6px;padding:0 5px;margin-left:2px}
-.gp{font-size:13px;color:var(--soft);margin-top:-4px}
 .empty{grid-column:1/-1;color:var(--soft)}
 .wall{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 .wall li{background:color-mix(in srgb,var(--but) 40%,var(--panel));border:2px solid var(--plum);border-radius:16px;padding:12px 14px;transform:rotate(-1deg)}
@@ -204,7 +197,7 @@ body.noscroll{overflow:hidden}
     <p class="oops" id="oops" hidden></p>
     <dl class="facts">
       <div><dt>언제</dt><dd id="fWhen">12월 26일 토요일 오후 6:30</dd></div>
-      <div><dt>어디서</dt><dd><span id="fPlace">성수동 소반</span> <span class="sub"><span id="fAddr">서울 성동구 연무장길 00, 2층</span> · <a id="fMap" href="https://map.naver.com/p/search/%EC%84%B1%EC%88%98%EB%8F%99">지도 보기</a></span></dd></div>
+      <div><dt>어디서</dt><dd><span id="fPlace">성수동 소반</span> <span class="sub"><span id="fAddr">서울 성동구 연무장길 00, 2층</span><span id="fSep"> · </span><a id="fMap" href="https://map.naver.com/p/search/%EC%84%B1%EC%88%98%EB%8F%99">지도 보기</a></span></dd></div>
       <div><dt>응답 마감</dt><dd><span id="fDl">12월 19일 토요일까지</span><span class="left" id="left">10일 남음</span></dd></div>
     </dl>
     <p class="note" id="note">청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요. 맛있는 거 먹으면서 그동안 못 한 얘기 나눠요. 식당 예약 때문에 모임 일주일 전인 19일까지 참석 여부만 알려주세요.</p>
@@ -219,10 +212,6 @@ body.noscroll{overflow:hidden}
         </div>
         <label for="nm">이름</label>
         <input id="nm" autocomplete="name" maxlength="12" placeholder="모임에서 부르는 이름">
-        <div class="plus" id="plusRow" hidden>
-          <span>같이 오는 사람</span>
-          <div class="step"><button type="button" id="pm" aria-label="한 명 빼기">−</button><output id="pv">0</output><button type="button" id="pp" aria-label="한 명 더하기">+</button></div>
-        </div>
         <label for="msg">한마디 <span class="optl">(선택)</span></label>
         <textarea id="msg" rows="2" maxlength="80" placeholder="축하 한마디, 못 먹는 음식 등"></textarea>
         <p class="err" id="err" role="alert"></p>
@@ -272,10 +261,8 @@ body.noscroll{overflow:hidden}
         <div><label for="eWhen">일시</label><input id="eWhen" type="datetime-local"></div>
         <div><label for="eDl">응답 마감 <span class="hint">비우면 7일 전</span></label><input id="eDl" type="date"></div>
       </div>
-      <div class="ed-row">
-        <div><label for="ePlace">장소</label><input id="ePlace" maxlength="40"></div>
-        <div><label for="eMax">동반 최대 <span class="hint">0이면 숨김</span></label><input id="eMax" type="number" min="0" max="10" inputmode="numeric"></div>
-      </div>
+      <label for="ePlace">장소</label>
+      <input id="ePlace" maxlength="40">
       <label for="eAddr">주소 <span class="optl">(선택)</span></label>
       <input id="eAddr" maxlength="80">
       <label for="eMap">지도 링크 <span class="hint">비우면 장소·주소로 네이버 지도 검색</span></label>
@@ -294,20 +281,20 @@ const API=String(window.INVITE_API||'');
 const LIVE=!!API;
 const EID=new URLSearchParams(location.search).get('e')||'';
 /* 데모 모드에서 쓰는 예시 모임. 실제 모임 정보는 시트의 '모임' 탭에 적는다. */
-const DEMO={host:'민준 & 서연',title:'우리 결혼해요!\n청첩장 모임',when:new Date(2026,11,26,18,30),place:'성수동 소반',address:'서울 성동구 연무장길 00, 2층',map:'',deadline:new Date(2026,11,19,23,59,59),note:'청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요. 맛있는 거 먹으면서 그동안 못 한 얘기 나눠요. 식당 예약 때문에 모임 일주일 전인 19일까지 참석 여부만 알려주세요.',maxPlus:3};
+const DEMO={host:'민준 & 서연',title:'우리 결혼해요!\n청첩장 모임',when:new Date(2026,11,26,18,30),place:'성수동 소반',address:'서울 성동구 연무장길 00, 2층',map:'',deadline:new Date(2026,11,19,23,59,59),note:'청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요. 맛있는 거 먹으면서 그동안 못 한 얘기 나눠요. 식당 예약 때문에 모임 일주일 전인 19일까지 참석 여부만 알려주세요.'};
 let EV=DEMO;
 const L={yes:'갈게요',maybe:'고민 중',no:'못 가요'};
 const COL=['#ffd447','#3ccf9e','#ff8fb1','#8f7bff','#6ec6ff','#ffb067'];
 const seed=[
-  {n:'지수',s:'yes',p:1,m:'드디어!! 청첩장 실물 받으러 간다'},
-  {n:'현우',s:'yes',p:0,m:'축하해 형 ㅠㅠ 그날 봐요'},
-  {n:'다은',s:'yes',p:0,m:''},
-  {n:'태윤',s:'yes',p:1,m:'와이프랑 같이 갈게요. 둘 다 고수 못 먹어요'},
-  {n:'예린',s:'yes',p:0,m:'성수 소반 맛집이던데 신난다'},
-  {n:'민재',s:'yes',p:0,m:''},
-  {n:'소희',s:'maybe',p:0,m:'출장 끝나는 시간 보고 17일까지 알려줄게!'},
-  {n:'준호',s:'maybe',p:0,m:''},
-  {n:'하늘',s:'no',p:0,m:'그때 해외라 못 가ㅠ 결혼식은 꼭 갈게'}
+  {n:'지수',s:'yes',m:'드디어!! 청첩장 실물 받으러 간다'},
+  {n:'현우',s:'yes',m:'축하해 형 ㅠㅠ 그날 봐요'},
+  {n:'다은',s:'yes',m:''},
+  {n:'태윤',s:'yes',m:'고수만 빼주세요'},
+  {n:'예린',s:'yes',m:'성수 소반 맛집이던데 신난다'},
+  {n:'민재',s:'yes',m:''},
+  {n:'소희',s:'maybe',m:'출장 끝나는 시간 보고 17일까지 알려줄게!'},
+  {n:'준호',s:'maybe',m:''},
+  {n:'하늘',s:'no',m:'그때 해외라 못 가ㅠ 결혼식은 꼭 갈게'}
 ];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -343,7 +330,7 @@ function setStage(s){
 }
 function openCard(){
   if(stage!=='card')return;
-  setStage(me?'done':'open');
+  setStage(me||closed?'done':'open'); /* 응답했거나 마감됐으면 명단까지 바로 보여준다 */
   /* 폰에서는 정보가 카드 아래에 붙으므로 그쪽으로 내려준다 */
   if(matchMedia('(max-width:860px)').matches)requestAnimationFrame(()=>$('info').scrollIntoView({behavior:smooth(),block:'start'}));
 }
@@ -364,7 +351,7 @@ function applyEvent(ev){
   $('fWhen').textContent=`${md(ev.when)} ${ampm(ev.when)} ${clock(ev.when)}`;
   $('fPlace').textContent=ev.place||'장소 미정';
   $('fAddr').textContent=ev.address;
-  $('fAddr').hidden=!ev.address;
+  $('fAddr').hidden=$('fSep').hidden=!ev.address;
   $('fMap').href=ev.map||'https://map.naver.com/p/search/'+encodeURIComponent((ev.place+' '+ev.address).trim());
   $('fDl').textContent=md(ev.deadline)+'까지';
   $('note').textContent=ev.note;
@@ -373,7 +360,6 @@ function applyEvent(ev){
   closed=closed||new Date()>ev.deadline;
   $('dday').textContent=toEvent>0?'D-'+toEvent:toEvent===0?'D-DAY':'끝!';
   $('left').textContent=closed?'마감됐어요':toDl===0?'오늘 마감':toDl+'일 남음';
-  plus=Math.min(plus,ev.maxPlus);
 }
 /* 서버가 준 모임 정보를 검사해서 화면용 객체로 바꾼다 */
 function parseEvent(raw){
@@ -382,7 +368,7 @@ function parseEvent(raw){
   const when=new Date(s(raw.when)),deadline=new Date(s(raw.deadline));
   if(isNaN(when)||isNaN(deadline))return null;
   const map=s(raw.map);
-  return {host:s(raw.host),title:s(raw.title),when,place:s(raw.place),address:s(raw.address),map:/^https:\/\//.test(map)?map:'',deadline,note:s(raw.note),maxPlus:Math.max(0,Math.floor(Number(raw.maxPlus))||0)};
+  return {host:s(raw.host),title:s(raw.title),when,place:s(raw.place),address:s(raw.address),map:/^https:\/\//.test(map)?map:'',deadline,note:s(raw.note)};
 }
 /* 링크가 틀렸거나 모임이 없을 때 */
 function lost(msg){
@@ -396,7 +382,7 @@ function lost(msg){
 
 let me=null;
 if(!LIVE){try{me=JSON.parse(localStorage.getItem('rsvp-me-v1'))}catch(e){}}
-let pick=me?me.s:null,plus=me?me.p:0,filter='all';
+let pick=me?me.s:null,filter='all';
 /* 서버 모드: guests는 서버가 준 명단(내 행은 mine:true), state는 loading/ok/fail */
 let guests=[],state=LIVE?'loading':'ok';
 const all=()=>LIVE?guests:me?[{...me,mine:true},...seed]:seed;
@@ -406,7 +392,7 @@ const newId=()=>{try{return crypto.randomUUID()}catch(e){return Array.from({leng
 let myId=null;
 try{myId=localStorage.getItem('rsvp-id-v1');if(!myId){myId=newId();localStorage.setItem('rsvp-id-v1',myId)}}catch(e){myId=myId||newId()}
 const take=res=>{
-  guests=Array.isArray(res.list)?res.list.filter(g=>g&&typeof g.n==='string'&&L[g.s]).map(g=>({n:g.n,s:g.s,p:Number(g.p)||0,m:typeof g.m==='string'?g.m:'',mine:!!g.mine})):[];
+  guests=Array.isArray(res.list)?res.list.filter(g=>g&&typeof g.n==='string'&&L[g.s]).map(g=>({n:g.n,s:g.s,m:typeof g.m==='string'?g.m:'',mine:!!g.mine})):[];
   me=guests.find(g=>g.mine)||null;
   if(res.closed)closed=true;
 };
@@ -426,15 +412,13 @@ document.querySelectorAll('.opt .fc').forEach(el=>{el.innerHTML=face(el.parentNo
 
 function render(){
   const list=all();
-  const cnt={yes:0,maybe:0,no:0};let pl=0;
-  list.forEach(g=>{cnt[g.s]++;if(g.s==='yes')pl+=g.p||0});
+  const cnt={yes:0,maybe:0,no:0};
+  list.forEach(g=>{cnt[g.s]++});
   document.querySelectorAll('.opt').forEach(b=>{
     b.setAttribute('aria-pressed',String(b.dataset.s===pick));
     b.querySelector('small').textContent=cnt[b.dataset.s]+'명';
   });
-  $('plusRow').hidden=pick!=='yes'||EV.maxPlus<1;
-  $('pv').textContent=plus;
-  $('total').innerHTML=`예상 인원 <b>${cnt.yes+pl}명</b> · 갈게요 ${cnt.yes}명에 동반 ${pl}명`;
+  $('total').innerHTML=`참석 예정 <b>${cnt.yes}명</b> · 고민 중 ${cnt.maybe}명 · 못 가요 ${cnt.no}명`;
   document.querySelectorAll('#chips button').forEach(b=>{
     const f=b.dataset.f;
     b.setAttribute('aria-pressed',String(f===filter));
@@ -447,7 +431,7 @@ function render(){
     $('wall').innerHTML='';
     return;
   }
-  $('guests').innerHTML=shown.map(g=>`<li><span class="av" style="--c:${COL[hash(g.n)%COL.length]}">${esc([...g.n][0])}<span class="bd">${face(g.s)}</span></span><span class="gn">${esc(g.n)}${g.mine?'<em>나</em>':''}</span>${g.p?`<span class="gp">+${g.p}명</span>`:''}</li>`).join('')||'<li class="empty">아직 아무도 없어요</li>';
+  $('guests').innerHTML=shown.map(g=>`<li><span class="av" style="--c:${COL[hash(g.n)%COL.length]}">${esc([...g.n][0])}<span class="bd">${face(g.s)}</span></span><span class="gn">${esc(g.n)}${g.mine?'<em>나</em>':''}</span></li>`).join('')||'<li class="empty">아직 아무도 없어요</li>';
   const msgs=list.filter(g=>g.m);
   $('wall').innerHTML=msgs.map(g=>`<li><div class="who"><span>${face(g.s)}</span>${esc(g.n)}</div><p>${esc(g.m)}</p></li>`).join('');
 }
@@ -457,13 +441,11 @@ function showDone(on){
   if(!on)return;
   $('dface').innerHTML=face(me.s);
   $('dtitle').textContent={yes:`${me.n}님, 그날 만나요!`,maybe:`${me.n}님, 천천히 고민해요`,no:`${me.n}님, 아쉽지만 다음에 봐요`}[me.s];
-  $('dsub').textContent={yes:me.p?`동반 ${me.p}명까지 자리 잡아둘게요.`:'자리 잡아둘게요.',maybe:`${EV.deadline.getMonth()+1}월 ${EV.deadline.getDate()}일까지 답변을 바꿔 주면 돼요.`,no:'마음만으로도 고마워요.'}[me.s];
+  $('dsub').textContent={yes:'자리 잡아둘게요.',maybe:`${EV.deadline.getMonth()+1}월 ${EV.deadline.getDate()}일까지 답변을 바꿔 주면 돼요.`,no:'마음만으로도 고마워요.'}[me.s];
 }
 
 const err=t=>{$('err').textContent=t};
-document.querySelectorAll('.opt').forEach(b=>b.addEventListener('click',()=>{pick=b.dataset.s;if(pick!=='yes')plus=0;err('');render()}));
-$('pm').addEventListener('click',()=>{plus=Math.max(0,plus-1);render()});
-$('pp').addEventListener('click',()=>{plus=Math.min(EV.maxPlus,plus+1);render()});
+document.querySelectorAll('.opt').forEach(b=>b.addEventListener('click',()=>{pick=b.dataset.s;err('');render()}));
 $('f').addEventListener('submit',e=>{
   e.preventDefault();
   if(closed)return;
@@ -471,7 +453,7 @@ $('f').addEventListener('submit',e=>{
   if(!pick){err('참석 여부를 먼저 골라주세요');return}
   if(!n){err('이름을 알려주세요');$('nm').focus();return}
   err('');
-  const ans={n,s:pick,p:pick==='yes'?plus:0,m:$('msg').value.trim()};
+  const ans={n,s:pick,m:$('msg').value.trim()};
   const r=$('go').getBoundingClientRect();
   const finish=()=>{
     burst(ans.s,r.left+r.width/2,r.top+r.height/2);showDone(true);render();
@@ -491,7 +473,7 @@ $('f').addEventListener('submit',e=>{
     .finally(()=>{go.disabled=closed;go.textContent='응답 보내기'});
 });
 $('edit').addEventListener('click',()=>{
-  $('nm').value=me.n;$('msg').value=me.m||'';pick=me.s;plus=me.p||0;
+  $('nm').value=me.n;$('msg').value=me.m||'';pick=me.s;
   showDone(false);render();$('nm').focus();
 });
 document.querySelectorAll('#chips button').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.f;render()}));
@@ -499,9 +481,8 @@ document.querySelectorAll('#chips button').forEach(b=>b.addEventListener('click'
 let tt=0;
 const toast=t=>{const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),2200)};
 $('copy').addEventListener('click',()=>{
-  const list=all();let pl=0;
-  const lines=[document.title,...['yes','maybe','no'].map(s=>{const g=list.filter(x=>x.s===s);if(s==='yes')g.forEach(x=>pl+=x.p||0);return `${L[s]} ${g.length}명: `+(g.map(x=>x.n+(x.p?`(+${x.p})`:'')).join(', ')||'-')})];
-  lines.push(`예상 인원 ${list.filter(x=>x.s==='yes').length+pl}명`);
+  const list=all();
+  const lines=[document.title,...['yes','maybe','no'].map(s=>{const g=list.filter(x=>x.s===s);return `${L[s]} ${g.length}명: `+(g.map(x=>x.n).join(', ')||'-')})];
   try{navigator.clipboard.writeText(lines.join('\n')).then(()=>toast('명단을 복사했어요'),()=>toast('복사가 막혀 있어요. 화면에서 확인해 주세요'))}catch(e){toast('복사가 막혀 있어요. 화면에서 확인해 주세요')}
 });
 
@@ -541,6 +522,7 @@ function lockForm(){
   err('응답이 마감됐어요. 주최자에게 직접 연락해 주세요');
   $('edit').disabled=true;
   $('left').textContent='마감됐어요';
+  if(stage==='open')setStage('done'); /* 마감 뒤에는 응답하지 않은 사람도 명단을 본다 */
 }
 /* 주최자가 마감을 늘렸을 때 폼을 다시 연다 */
 function unlockForm(){
@@ -578,7 +560,7 @@ function showEdForm(){
   $('edMode').textContent=LIVE?'저장하면 구글 시트의 이 모임 줄이 바로 바뀌고, 링크를 연 모든 사람에게 보여요.':'데모 모드라 이 화면에만 적용돼요. 새로고침하면 원래대로 돌아가요.';
   $('eHost').value=EV.host;$('eTitle').value=EV.title;
   $('eWhen').value=ymdhm(EV.when);$('eDl').value=ymd(EV.deadline);
-  $('ePlace').value=EV.place;$('eMax').value=EV.maxPlus;
+  $('ePlace').value=EV.place;
   $('eAddr').value=EV.address;$('eMap').value=EV.map;$('eNote').value=EV.note;
   $('eHost').focus();
 }
@@ -612,8 +594,7 @@ $('edForm').addEventListener('submit',e=>{
   const dl=$('eDl').value,map=$('eMap').value.trim();
   if(dl&&dl>ymd(when)){edErr('응답 마감은 모임 날짜보다 늦을 수 없어요');$('eDl').focus();return}
   if(map&&!/^https:\/\//.test(map)){edErr('지도 링크는 https:// 로 시작해야 해요');$('eMap').focus();return}
-  const max=Math.max(0,Math.min(10,Math.floor(Number($('eMax').value))||0));
-  const raw={host:$('eHost').value.trim(),title:$('eTitle').value.trim(),when:when.toISOString(),place:$('ePlace').value.trim(),address:$('eAddr').value.trim(),map,deadline:dl,note:$('eNote').value.trim(),maxPlus:$('eMax').value===''?3:max};
+  const raw={host:$('eHost').value.trim(),title:$('eTitle').value.trim(),when:when.toISOString(),place:$('ePlace').value.trim(),address:$('eAddr').value.trim(),map,deadline:dl,note:$('eNote').value.trim()};
   edErr('');
   if(!LIVE){
     let deadline;

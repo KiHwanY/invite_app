@@ -7,16 +7,20 @@
  *
  * API
  * - GET  ?e=<모임 id>&id=<기기 id> : 모임 정보, 마감 여부, 그 모임의 응답 명단. 내 응답에는 mine:true.
- * - POST {e, id, n, s, p, m}       : 응답 저장(덮어쓰기). 저장 후 GET 과 같은 형태로 돌려준다.
+ * - POST {e, id, n, s, m}          : 응답 저장(덮어쓰기). 저장 후 GET 과 같은 형태로 돌려준다.
  * 주최자 전용 (비밀번호 key 필요, 주최자 페이지 /admin 과 초대장의 배지 5번 탭 수정 화면에서 쓴다)
  * - POST {action:'unlock', key}                  : 비밀번호 확인.
- * - POST {action:'list', key}                    : 모든 모임과 응답 수(갈게요·고민 중·못 가요·동반).
+ * - POST {action:'list', key}                    : 모든 모임과 응답 수(갈게요·고민 중·못 가요).
  * - POST {action:'create', key, event:{...}}     : 새 모임. id 는 8자리 무작위로 정하고, 갱신된 목록을 돌려준다.
  * - POST {action:'edit', e, key, id, event:{...}} : 모임 정보 수정. 저장 후 GET 과 같은 형태로 돌려준다.
+ * - POST {action:'place', key, q}                : 카카오 장소 검색. 가게 이름으로 주소와 카카오맵 링크를 찾는다.
  * - 기기 id 와 다른 모임의 정보는 절대 내보내지 않는다.
  *
  * 주최자 비밀번호: 프로젝트 설정 > 스크립트 속성에 EDIT_KEY 를 8자 이상으로 넣는다.
  * 없으면 화면에서 수정할 수 없다(시트에서 직접 고치면 된다). 15분 안에 10번 틀리면 15분 동안 잠근다.
+ *
+ * 장소 검색: 스크립트 속성에 KAKAO_REST_KEY(카카오 개발자 REST API 키)를 넣는다. 키는 브라우저로 내보내지 않는다.
+ * 동반 인원은 쓰지 않는다. 기존 시트와 칸이 어긋나지 않도록 '동반 최대', '동반' 열은 남겨두고 0 으로 채운다.
  *
  * 시간은 Apps Script 프로젝트 시간대(appsscript.json: Asia/Seoul) 기준이다.
  * 처음 한 번 편집기에서 setup 을 실행하면 두 탭과 예시 모임 한 줄이 만들어진다.
@@ -26,9 +30,8 @@ const RESP_SHEET = '응답';
 const EVENT_HEAD = ['id', '주최자', '제목', '일시', '장소', '주소', '지도 링크', '응답 마감', '안내 문구', '동반 최대'];
 const RESP_HEAD = ['기기 id', '모임 id', '이름', '상태', '동반', '한마디', '수정 시각'];
 const STATUS = { yes: '갈게요', maybe: '고민 중', no: '못 가요' };
-const DEFAULT_MAX_PLUS = 3;
 const DEADLINE_DAYS_BEFORE = 7; // '응답 마감'을 비워두면 모임 7일 전 밤 11:59 까지
-const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit'];
+const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit', 'place'];
 const ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // 헷갈리는 l, o, 0, 1 은 뺀다
 
 function setup() {
@@ -71,6 +74,7 @@ function doPost(e) {
     if (body.action === 'unlock') return out_({ ok: true });
     if (body.action === 'list') return out_({ ok: true, events: listEvents_() });
     if (body.action === 'create') return out_(createEvent_(body.event));
+    if (body.action === 'place') return out_(searchPlace_(body.q));
     const target = event_(String(body.e || ''));
     if (!target) return out_({ ok: false, error: '모임을 찾을 수 없어요' });
     return out_(editEvent_(target, body.event, String(body.id || '')));
@@ -86,7 +90,6 @@ function doPost(e) {
   if (!n) return out_({ ok: false, error: '이름을 알려주세요' });
   const s = String(body.s || '');
   if (!Object.prototype.hasOwnProperty.call(STATUS, s)) return out_({ ok: false, error: '참석 여부를 골라주세요' });
-  const plus = s === 'yes' ? Math.max(0, Math.min(ev.maxPlus, Math.floor(Number(body.p) || 0))) : 0;
   const m = clean_(body.m, 80);
 
   const lock = LockService.getScriptLock();
@@ -94,7 +97,7 @@ function doPost(e) {
   try {
     const sh = sheet_(RESP_SHEET, RESP_HEAD);
     const idx = rows_(sh, RESP_HEAD.length).findIndex(r => r[0] === id && String(r[1]) === ev.id);
-    const row = [id, ev.id, n, STATUS[s], plus, m, new Date()];
+    const row = [id, ev.id, n, STATUS[s], 0, m, new Date()];
     if (idx >= 0) sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
   } finally {
@@ -131,7 +134,6 @@ function eventRow_(eid, raw) {
   if (deadline && deadline > when) return { error: '응답 마감은 모임 날짜보다 늦을 수 없어요' };
   const map = String(raw.map || '').trim();
   if (map && !/^https:\/\//.test(map)) return { error: '지도 링크는 https:// 로 시작해야 해요' };
-  const max = Math.floor(Number(raw.maxPlus));
   return { row: [
     eid,
     clean_(raw.host, 30),
@@ -142,7 +144,7 @@ function eventRow_(eid, raw) {
     clean_(map, 300),
     deadline,
     cleanText_(raw.note, 500),
-    isNaN(max) ? DEFAULT_MAX_PLUS : Math.max(0, Math.min(10, max)),
+    0, // 동반 최대: 쓰지 않음
   ] };
 }
 
@@ -183,22 +185,50 @@ function createEvent_(raw) {
   return { ok: true, events: listEvents_() };
 }
 
+// 카카오 장소 검색(키워드). 가게 이름을 넣으면 이름·주소·카카오맵 링크 후보를 최대 8개 돌려준다.
+function searchPlace_(q) {
+  q = clean_(q, 60).replace(/^'/, '');
+  if (!q) return { ok: false, error: '장소 이름을 적어 주세요' };
+  const key = PropertiesService.getScriptProperties().getProperty('KAKAO_REST_KEY') || '';
+  if (!key) return { ok: false, error: '장소 검색이 꺼져 있어요. 스크립트 속성에 KAKAO_REST_KEY 를 넣어 주세요' };
+  const res = UrlFetchApp.fetch('https://dapi.kakao.com/v2/local/search/keyword.json?size=8&query=' + encodeURIComponent(q), {
+    headers: { Authorization: 'KakaoAK ' + key },
+    muteHttpExceptions: true,
+  });
+  if (res.getResponseCode() === 401) return { ok: false, error: '카카오 API 키가 맞지 않아요. KAKAO_REST_KEY 를 확인해 주세요' };
+  if (res.getResponseCode() !== 200) return { ok: false, error: '장소를 찾지 못했어요. 잠시 뒤 다시 시도해 주세요' };
+  let docs;
+  try {
+    docs = JSON.parse(res.getContentText()).documents || [];
+  } catch (err) {
+    return { ok: false, error: '장소를 찾지 못했어요. 잠시 뒤 다시 시도해 주세요' };
+  }
+  return {
+    ok: true,
+    places: docs.map(d => ({
+      name: String(d.place_name || ''),
+      address: String(d.road_address_name || d.address_name || ''),
+      category: String(d.category_name || '').split('>').pop().trim(),
+      map: String(d.place_url || '').replace(/^http:\/\//, 'https://'),
+    })).filter(p => p.name),
+  };
+}
+
 // 주최자 페이지용 모임 목록: 모임 정보와 응답 수. 손님 이름·기기 id 는 넣지 않는다.
 function listEvents_() {
   const count = {};
   rows_(sheet_(RESP_SHEET, RESP_HEAD), RESP_HEAD.length).forEach(r => {
     const eid = String(r[1]);
     if (!r[0] || !r[2]) return;
-    const c = count[eid] || (count[eid] = { yes: 0, maybe: 0, no: 0, plus: 0 });
+    const c = count[eid] || (count[eid] = { yes: 0, maybe: 0, no: 0 });
     const s = Object.keys(STATUS).find(k => STATUS[k] === String(r[3])) || 'maybe';
     c[s]++;
-    if (s === 'yes') c.plus += Number(r[4]) || 0;
   });
   return rows_(sheet_(EVENT_SHEET, EVENT_HEAD), EVENT_HEAD.length)
     .map(r => parseEvent_(String(r[0]).trim(), r))
     .filter(Boolean)
     .sort((a, b) => a.when - b.when)
-    .map(ev => Object.assign(eventJson_(ev), { count: count[ev.id] || { yes: 0, maybe: 0, no: 0, plus: 0 } }));
+    .map(ev => Object.assign(eventJson_(ev), { count: count[ev.id] || { yes: 0, maybe: 0, no: 0 } }));
 }
 
 function view_(ev, id) {
@@ -221,7 +251,6 @@ function eventJson_(ev) {
     map: ev.map,
     deadline: ev.deadline.toISOString(),
     note: ev.note,
-    maxPlus: ev.maxPlus,
   };
 }
 
@@ -246,7 +275,6 @@ function parseEvent_(eid, r) {
     deadline.setHours(23, 59, 59, 0); // 날짜만 적었으면 그날 밤까지
   }
 
-  const max = Number(r[9]);
   const map = String(r[6] || '').trim();
   return {
     id: eid,
@@ -258,7 +286,6 @@ function parseEvent_(eid, r) {
     map: /^https:\/\//.test(map) ? map : '',
     deadline,
     note: String(r[8] || '').trim(),
-    maxPlus: r[9] === '' || isNaN(max) ? DEFAULT_MAX_PLUS : Math.max(0, Math.min(10, Math.floor(max))),
   };
 }
 
