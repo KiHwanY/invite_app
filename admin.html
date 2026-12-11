@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>주최자 페이지</title>
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
@@ -158,7 +160,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <script>
 {
 const API=String(window.INVITE_API||'');
-const KEY_STORE='invite-admin-key',HOST_STORE='invite-admin-host';
+const KEY_STORE='invite-admin-key',HOST_STORE='invite-admin-host',LIST_STORE='invite-admin-list';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const WD=['일','월','화','수','목','금','토'];
@@ -181,13 +183,20 @@ function call(action,extra){
 }
 
 function logout(msg){
-  key='';store.set(sessionStorage,KEY_STORE,'');
+  key='';store.set(sessionStorage,KEY_STORE,'');store.set(sessionStorage,LIST_STORE,'');
   $('app').hidden=true;$('out').hidden=true;$('gate').hidden=false;
   $('keyErr').textContent=msg||'';$('pw').value='';$('pw').focus();
 }
 function enter(res){
+  const first=$('app').hidden;
   $('gate').hidden=true;$('app').hidden=false;$('out').hidden=false;
-  events=res.events||[];drawList();resetForm();
+  setEvents(res.events);
+  if(first)resetForm();
+}
+/* 속도: 받은 목록을 이 탭에 저장해 두고, 새로고침하면 서버 응답 전에 먼저 보여준다 */
+function setEvents(list){
+  events=list||[];drawList();
+  try{sessionStorage.setItem(LIST_STORE,JSON.stringify(events))}catch(e){}
 }
 
 $('keyForm').addEventListener('submit',e=>{
@@ -205,7 +214,7 @@ $('keyForm').addEventListener('submit',e=>{
 $('out').addEventListener('click',()=>logout(''));
 
 function reload(){
-  return call('list',{}).then(res=>{if(res.ok){events=res.events||[];drawList()}else toast(res.error||'목록을 불러오지 못했어요')})
+  return call('list',{}).then(res=>{if(res.ok)setEvents(res.events);else toast(res.error||'목록을 불러오지 못했어요')})
     .catch(e=>{if(e.message!=='auth')toast('인터넷 연결을 확인해 주세요')});
 }
 $('reload').addEventListener('click',()=>reload().then(()=>toast('목록을 새로 불러왔어요')));
@@ -280,8 +289,8 @@ function loadKakao(){
   if(!kakaoSdk)kakaoSdk=new Promise((ok,no)=>{
     const sc=document.createElement('script');
     sc.src='https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js';
-    sc.onload=()=>{try{if(!Kakao.isInitialized())Kakao.init(String(window.KAKAO_JS_KEY||''));ok()}catch(e){no(e)}};
-    sc.onerror=()=>no(new Error('sdk'));
+    sc.onload=()=>{try{if(!Kakao.isInitialized())Kakao.init(String(window.KAKAO_JS_KEY||''));ok()}catch(e){kakaoSdk=null;no(e)}};
+    sc.onerror=()=>{kakaoSdk=null;no(new Error('sdk'))};
     document.head.appendChild(sc);
   });
   return kakaoSdk;
@@ -360,12 +369,13 @@ $('evForm').addEventListener('submit',e=>{
   const event={host:$('eHost').value.trim(),title,when:when.toISOString(),place:$('ePlace').value.trim(),address:$('eAddr').value.trim(),map,deadline:dl,note:$('eNote').value.trim()};
   err('');
   const b=$('save');b.disabled=true;b.textContent='시트에 저장하는 중…';
-  const req=editing?call('edit',{e:editing.id,event}).then(res=>res.ok?reload().then(()=>res):res):call('create',{event});
+  /* 속도: 수정 응답에 새 목록(events)을 같이 받는다. 예전 Apps Script 라 목록이 없으면 따로 불러온다 */
+  const req=editing?call('edit',{e:editing.id,event,list:true}).then(res=>!res.ok?res:Array.isArray(res.events)?(setEvents(res.events),res):reload().then(()=>res)):call('create',{event});
   const wasEdit=!!editing,before=new Set(events.map(x=>x.id));
   req.then(res=>{
       if(!res.ok){err(res.error||'저장하지 못했어요');return}
       store.set(localStorage,HOST_STORE,event.host);
-      if(!wasEdit){events=res.events||[];const n=events.find(x=>!before.has(x.id));fresh=n?n.id:'';resetForm();fresh='';
+      if(!wasEdit){setEvents(res.events);const n=events.find(x=>!before.has(x.id));fresh=n?n.id:'';resetForm();fresh='';
         if(n){toast('모임을 만들었어요. 링크를 복사해 손님에게 보내 주세요');const li=document.querySelector(`.ev[data-id="${n.id}"]`);if(li)li.scrollIntoView({block:'center',behavior:'smooth'})}}
       else{resetForm();toast('모임 정보를 저장했어요')}
     })
@@ -375,7 +385,11 @@ $('evForm').addEventListener('submit',e=>{
 
 /* 같은 탭에서 새로고침하면 비밀번호를 다시 묻지 않는다 (탭을 닫으면 잊는다) */
 const saved=store.get(sessionStorage,KEY_STORE);
-if(saved&&API){key=saved;call('list',{}).then(res=>{if(res.ok)enter(res);else logout(res.error)}).catch(e=>{if(e.message!=='auth')logout('')})}
+if(saved&&API){
+  key=saved;
+  let seen=null;try{seen=JSON.parse(sessionStorage.getItem(LIST_STORE))}catch(e){}
+  if(Array.isArray(seen))enter({events:seen});
+  call('list',{}).then(res=>{if(res.ok)enter(res);else logout(res.error)}).catch(e=>{if(e.message!=='auth'){if(Array.isArray(seen))toast('최신 목록을 불러오지 못했어요. 새로 불러오기를 눌러 주세요');else logout('')}})}
 else{if(!API)$('keyErr').textContent='구글 시트가 연결되지 않았어요. INVITE_API 를 확인해 주세요';$('pw').focus()}
 }
 </script>
