@@ -12,6 +12,9 @@
 /* 설정: 구글 Apps Script 웹 앱 URL(…/exec). 모임은 링크의 ?e=<모임 id> 로 고른다.
    비워두면 예시 모임 하나로 도는 데모 모드. */
 window.INVITE_API='https://script.google.com/macros/s/AKfycbx7PskyBRgepT5ZzvsdRcYYukIY3lb9JiGqvHCy-VrhFp91JXl1BsgifGOWfewV0mzRRg/exec';
+/* 카카오맵 JavaScript 키. 넣으면 '어디서' 주소 아래에 지도가 나온다. 브라우저에 공개되는 키라서
+   카카오 개발자 사이트의 플랫폼 > Web 에 등록한 도메인에서만 동작한다. 비워두면 지도 칸을 숨긴다. */
+window.KAKAO_JS_KEY='27166ebf6f6b5cc1fe2d6532cd9218da';
 if(window.INVITE_API)document.documentElement.classList.add('wait');
 </script>
 <style>
@@ -46,10 +49,14 @@ h1{font:400 clamp(36px,5.4vw,52px)/1.08 Jua,sans-serif;letter-spacing:-.01em;mar
 h2{font:400 26px/1.2 Jua,sans-serif;margin:0 0 14px}
 h3{font:400 19px/1.3 Jua,sans-serif;margin:22px 0 10px}
 .facts{margin:0 0 18px;display:grid;gap:10px}
-.facts div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:12px;align-items:baseline}
+.facts>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:12px;align-items:baseline}
 .facts dt{color:var(--soft);font-size:15px}
 .facts dd{margin:0;font-weight:700}
 .sub{display:block;font-weight:400;color:var(--soft);font-size:15px}
+.mapbox{margin-top:10px;height:200px;border:2.5px solid var(--plum);border-radius:16px;overflow:hidden;box-shadow:4px 4px 0 var(--hard);background:var(--field)}
+.mapbox[hidden]{display:none}
+.mapbox>div{width:100%;height:100%}
+.pin{background:var(--plum);color:#fff;font:400 14px/1 Jua,sans-serif;padding:6px 11px;border-radius:999px;white-space:nowrap;border:2px solid #fff}
 .facts a{color:var(--ink);font-weight:500;font-size:15px;text-underline-offset:3px}
 .left{display:inline-block;margin-left:6px;padding:1px 10px;border-radius:999px;background:var(--tom);color:#fff;font-size:14px;font-weight:700;white-space:nowrap}
 .note{margin:0 0 26px;padding:16px 18px;background:var(--panel);border:2px dashed var(--line);border-radius:18px;max-width:62ch}
@@ -135,7 +142,7 @@ body.noscroll{overflow:hidden}
 @keyframes tw{0%,100%{transform:scale(.6) rotate(0);opacity:.5}50%{transform:scale(1.05) rotate(20deg);opacity:1}}
 @keyframes boing{0%{transform:scale(.6) rotate(-12deg)}60%{transform:scale(1.18) rotate(6deg)}100%{transform:none}}
 @media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}.pcol{position:static;width:100%;max-width:380px;margin:0 auto}}
-@media(max-width:600px){.poster{aspect-ratio:1/1}.opt .fc{width:46px;height:46px}.opt b{font-size:17px}.facts div{grid-template-columns:4.6em minmax(0,1fr)}.done{align-items:flex-start}.dface{width:70px;height:70px}}
+@media(max-width:600px){.poster{aspect-ratio:1/1}.opt .fc{width:46px;height:46px}.opt b{font-size:17px}.facts>div{grid-template-columns:4.6em minmax(0,1fr)}.done{align-items:flex-start}.dface{width:70px;height:70px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -197,7 +204,7 @@ body.noscroll{overflow:hidden}
     <p class="oops" id="oops" hidden></p>
     <dl class="facts">
       <div><dt>언제</dt><dd id="fWhen">12월 26일 토요일 오후 6:30</dd></div>
-      <div><dt>어디서</dt><dd><span id="fPlace">성수동 소반</span> <span class="sub"><span id="fAddr">서울 성동구 연무장길 00, 2층</span><span id="fSep"> · </span><a id="fMap" href="https://map.naver.com/p/search/%EC%84%B1%EC%88%98%EB%8F%99">지도 보기</a></span></dd></div>
+      <div><dt>어디서</dt><dd><span id="fPlace">성수동 소반</span> <span class="sub"><span id="fAddr">서울 성동구 연무장길 00, 2층</span><span id="fSep"> · </span><a id="fMap" href="https://map.naver.com/p/search/%EC%84%B1%EC%88%98%EB%8F%99">지도 보기</a></span><div class="mapbox" id="mapBox" hidden><div id="map" role="img" aria-label="모임 장소 지도"></div></div></dd></div>
       <div><dt>응답 마감</dt><dd><span id="fDl">12월 19일 토요일까지</span><span class="left" id="left">10일 남음</span></dd></div>
     </dl>
     <p class="note" id="note">청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요. 맛있는 거 먹으면서 그동안 못 한 얘기 나눠요. 식당 예약 때문에 모임 일주일 전인 19일까지 참석 여부만 알려주세요.</p>
@@ -326,6 +333,7 @@ const smooth=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'
 function setStage(s){
   if(STAGES.indexOf(s)<=STAGES.indexOf(stage))return;
   const from=stage;stage=s;$('wrap').dataset.stage=s;
+  drawMap(); /* 지도는 정보가 보일 때 그린다 (숨긴 칸에 그리면 크기가 0) */
   if(from==='card'){const p=$('pcol');p.removeAttribute('role');p.removeAttribute('tabindex');p.removeAttribute('aria-label')}
 }
 function openCard(){
@@ -353,6 +361,7 @@ function applyEvent(ev){
   $('fAddr').textContent=ev.address;
   $('fAddr').hidden=$('fSep').hidden=!ev.address;
   $('fMap').href=ev.map||'https://map.naver.com/p/search/'+encodeURIComponent((ev.place+' '+ev.address).trim());
+  drawMap();
   $('fDl').textContent=md(ev.deadline)+'까지';
   $('note').textContent=ev.note;
   $('note').hidden=!ev.note;
@@ -514,6 +523,51 @@ function tick(){
   }
   raf=parts.length?requestAnimationFrame(tick):0;
   if(!raf)cx.clearRect(0,0,innerWidth,innerHeight);
+}
+
+/* ---------- 지도 ----------
+   카카오맵 JavaScript 키(window.KAKAO_JS_KEY)가 있으면 '어디서' 아래에 지도를 그린다.
+   주소로 위치를 찾고, 주소가 없으면 장소 이름으로 찾는다. 키가 없거나 위치를 못 찾으면 지도 칸을 숨긴다
+   (주소가 있는데 못 찾았을 때 이름으로 다시 찾지 않는 건, 엉뚱한 지점을 보여주지 않기 위해서다). */
+const KJS=String(window.KAKAO_JS_KEY||'');
+let sdk=null,mapFor='',fit=null;
+window.addEventListener('resize',()=>{if(fit)fit()});
+function loadSdk(){
+  if(!sdk)sdk=new Promise((ok,no)=>{
+    const sc=document.createElement('script');
+    sc.src='https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&libraries=services&appkey='+encodeURIComponent(KJS);
+    sc.onload=()=>window.kakao&&kakao.maps?kakao.maps.load(ok):no(new Error('sdk'));
+    sc.onerror=()=>no(new Error('sdk'));
+    document.head.appendChild(sc);
+  });
+  return sdk;
+}
+function locate(ev){
+  const svc=kakao.maps.services,at=r=>new kakao.maps.LatLng(r.y,r.x);
+  return new Promise(ok=>{
+    if(ev.address)new svc.Geocoder().addressSearch(ev.address,(r,st)=>ok(st===svc.Status.OK&&r[0]?at(r[0]):null));
+    else new svc.Places().keywordSearch(ev.place,(r,st)=>ok(st===svc.Status.OK&&r[0]?at(r[0]):null));
+  });
+}
+function drawMap(){
+  if(!KJS||stage==='card')return;
+  const ev=EV,key=ev.address+'|'+ev.place;
+  if(!ev.address&&!ev.place){$('mapBox').hidden=true;mapFor='';return}
+  if(key===mapFor)return;
+  mapFor=key;
+  loadSdk().then(()=>locate(ev)).then(pos=>{
+    if(mapFor!==key)return; /* 그사이 모임 정보가 바뀌었으면 버린다 */
+    if(!pos){$('mapBox').hidden=true;return}
+    $('mapBox').hidden=false;
+    const el=$('map');el.replaceChildren();
+    const map=new kakao.maps.Map(el,{center:pos,level:3});
+    map.setZoomable(false); /* 페이지를 내리다 지도가 확대되지 않게. 크게 보려면 '지도 보기' */
+    new kakao.maps.Marker({map,position:pos});
+    if(ev.place){const pin=document.createElement('div');pin.className='pin';pin.textContent=ev.place;new kakao.maps.CustomOverlay({map,position:pos,content:pin,yAnchor:2.3})}
+    /* 칸이 막 보이기 시작해서 크기가 아직 덜 잡혔을 수 있다. 한 박자 뒤와 화면 크기가 바뀔 때 다시 맞춘다 */
+    fit=()=>{map.relayout();map.setCenter(pos)};
+    requestAnimationFrame(()=>requestAnimationFrame(fit));setTimeout(fit,700);
+  }).catch(()=>{$('mapBox').hidden=true;mapFor=''});
 }
 
 function lockForm(){
