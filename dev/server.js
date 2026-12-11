@@ -107,7 +107,11 @@ const toCell = v => (isDate(v) ? v.toISOString() : v);
 const fromCell = v => (v === undefined || v === null ? '' : typeof v === 'string' && v.startsWith("'") ? v.slice(1) : v);
 
 // Code.gs 를 새 컨텍스트에서 실행하고 fn(ctx) 결과를 돌려준다. 시트가 바뀌었으면 저장한다.
+let dataStamp = 0;
 function run(fn) {
+  // data.json 을 손으로 고치면 시트 캐시(rows:)를 비운다 (실제 시트의 onEdit 과 같은 역할)
+  const stamp = fs.existsSync(DATA) ? fs.statSync(DATA).mtimeMs : 0;
+  if (stamp !== dataStamp) { [...cache.keys()].filter(k => k.startsWith('rows:')).forEach(k => cache.delete(k)); }
   const data = loadData();
   let dirty = false;
   const sheet = name => {
@@ -144,6 +148,8 @@ function run(fn) {
       getScriptCache: () => ({
         get: k => { const c = cache.get(k); return c && c.until > Date.now() ? c.v : null; },
         put: (k, v, sec) => { cache.set(k, { v: String(v), until: Date.now() + sec * 1000 }); },
+        remove: k => { cache.delete(k); },
+        removeAll: ks => { ks.forEach(k => cache.delete(k)); },
       }),
     },
   };
@@ -151,6 +157,7 @@ function run(fn) {
   vm.runInContext(fs.readFileSync(CODE, 'utf8'), ctx, { filename: 'apps-script/Code.gs' });
   const out = fn(ctx);
   if (dirty) saveData(data);
+  dataStamp = fs.existsSync(DATA) ? fs.statSync(DATA).mtimeMs : 0;
   return out;
 }
 

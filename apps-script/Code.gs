@@ -8,14 +8,16 @@
  *
  * API
  * - GET  ?e=<모임 id>&id=<기기 id> : 모임 정보, 마감 여부, 그 모임의 응답 명단. 내 응답에는 mine:true.
- * - POST {action:'kakao', code, redirect} : 카카오 로그인 코드로 카카오 계정을 확인하고 서명한 로그인 토큰 t 를 준다.
+ * - POST {action:'kakao', code, redirect, answer?} : 카카오 로그인 코드로 카카오 계정을 확인하고 서명한 로그인 토큰 t 를 준다.
+ *   answer({e, id, n, s, m})를 같이 보내면 로그인한 계정으로 바로 저장하고 결과를 saved 에 담는다(왕복 한 번 줄이기).
  * - POST {e, id, t, n, s, m}       : 응답 저장(덮어쓰기). 로그인 토큰 t 가 있어야 한다. 저장 후 GET 과 같은 형태로 돌려준다.
  *   n 은 손님이 적은 이름(가명 가능)이고 명단에는 이것만 나간다. 카카오 이름은 주최자 전용 응답 보기에만 나간다.
  * 주최자 전용 (비밀번호 key 필요, 주최자 페이지 /admin 과 초대장의 배지 5번 탭 수정 화면에서 쓴다)
  * - POST {action:'unlock', key}                  : 비밀번호 확인.
  * - POST {action:'list', key}                    : 모든 모임과 응답 수(갈게요·고민 중·못 가요).
  * - POST {action:'create', key, event:{...}}     : 새 모임. id 는 8자리 무작위로 정하고, 갱신된 목록을 돌려준다.
- * - POST {action:'edit', e, key, id, event:{...}} : 모임 정보 수정. 저장 후 GET 과 같은 형태로 돌려준다.
+ * - POST {action:'edit', e, key, id, event:{...}, list?} : 모임 정보 수정. 저장 후 GET 과 같은 형태로 돌려준다.
+ *   list:true 면 주최자 페이지용 모임 목록(events)도 같이 준다.
  * - POST {action:'place', key, q}                : 카카오 장소 검색. 가게 이름으로 주소와 카카오맵 링크를 찾는다.
  * - POST {action:'responses', key, e}           : 그 모임의 응답과 카카오 이름(주최자만 본다).
  * - 기기 id 와 다른 모임의 정보는 절대 내보내지 않는다.
@@ -30,6 +32,9 @@
  * 시간은 Apps Script 프로젝트 시간대(appsscript.json: Asia/Seoul) 기준이다.
  * 처음 한 번 편집기에서 setup 을 실행하면 두 탭과 예시 모임 한 줄이 만들어진다.
  * 이미 쓰던 시트라면 setup 이 빠진 머리글(카카오 id, 카카오 이름)만 채운다.
+ *
+ * 속도: 시트 읽기는 CacheService 에 5분 동안 담아 두고, 이 스크립트가 시트를 바꾸면 바로 지운다.
+ * 시트를 손으로 고치면 onEdit 이 캐시를 지운다. (그래도 옛 값이 보이면 편집기에서 clearCache 실행)
  */
 const EVENT_SHEET = '모임';
 const RESP_SHEET = '응답';
@@ -40,6 +45,7 @@ const DEADLINE_DAYS_BEFORE = 7; // '응답 마감'을 비워두면 모임 7일 �
 const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit', 'place', 'responses'];
 const LOGIN_DAYS = 180; // 로그인 토큰 유효 기간
 const ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // 헷갈리는 l, o, 0, 1 은 뺀다
+const CACHE_SEC = 300; // 시트 읽기 캐시 유지 시간(초)
 
 function setup() {
   const ev = sheet_(EVENT_SHEET, EVENT_HEAD);
@@ -59,6 +65,7 @@ function setup() {
       2,
     ]);
   }
+  dropCache_();
 }
 
 function doGet(e) {
@@ -75,7 +82,12 @@ function doPost(e) {
   } catch (err) {
     return out_({ ok: false, error: '잘못된 요청이에요' });
   }
-  if (body.action === 'kakao') return out_(kakaoLogin_(body.code, body.redirect));
+  if (body.action === 'kakao') {
+    const r = kakaoLogin_(body.code, body.redirect);
+    if (r.ok && body.answer && typeof body.answer === 'object') r.saved = saveAnswer_(body.answer, r.who);
+    delete r.who;
+    return out_(r);
+  }
 
   // 주최자 전용 요청: 비밀번호가 맞을 때만 처리한다.
   if (ADMIN_ACTIONS.indexOf(body.action) >= 0) {
@@ -88,22 +100,29 @@ function doPost(e) {
     if (body.action === 'responses') return out_(listResponses_(String(body.e || '')));
     const target = event_(String(body.e || ''));
     if (!target) return out_({ ok: false, error: '모임을 찾을 수 없어요' });
-    return out_(editEvent_(target, body.event, String(body.id || '')));
+    const r = editEvent_(target, body.event, String(body.id || ''));
+    if (r.ok && body.list) r.events = listEvents_();
+    return out_(r);
   }
 
+  return out_(saveAnswer_(body, null));
+}
+
+// 손님 응답 저장. who 를 주면(방금 카카오 로그인한 계정) 토큰 검사 대신 그 계정으로 저장한다.
+function saveAnswer_(body, who) {
   const ev = event_(String(body.e || ''));
-  if (!ev) return out_({ ok: false, error: '모임을 찾을 수 없어요. 받은 링크를 다시 확인해 주세요' });
-  if (new Date() > ev.deadline) return out_({ ok: false, closed: true, error: '응답이 마감됐어요' });
+  if (!ev) return { ok: false, error: '모임을 찾을 수 없어요. 받은 링크를 다시 확인해 주세요' };
+  if (new Date() > ev.deadline) return { ok: false, closed: true, error: '응답이 마감됐어요' };
 
   const id = String(body.id || '');
-  if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) return out_({ ok: false, error: '잘못된 요청이에요' });
+  if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) return { ok: false, error: '잘못된 요청이에요' };
   const n = clean_(body.n, 12);
-  if (!n) return out_({ ok: false, error: '이름을 알려주세요' });
+  if (!n) return { ok: false, error: '이름을 알려주세요' };
   const s = String(body.s || '');
-  if (!Object.prototype.hasOwnProperty.call(STATUS, s)) return out_({ ok: false, error: '참석 여부를 골라주세요' });
+  if (!Object.prototype.hasOwnProperty.call(STATUS, s)) return { ok: false, error: '참석 여부를 골라주세요' };
   const m = clean_(body.m, 80);
-  const who = verifyToken_(body.t);
-  if (!who) return out_({ ok: false, login: true, error: '카카오 로그인이 필요해요' });
+  who = who || verifyToken_(body.t);
+  if (!who) return { ok: false, login: true, error: '카카오 로그인이 필요해요' };
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -116,10 +135,11 @@ function doPost(e) {
     const row = [id, ev.id, n, STATUS[s], 0, m, new Date(), who.k, clean_(who.n, 30)];
     if (idx >= 0) sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
+    dropCache_();
   } finally {
     lock.releaseLock();
   }
-  return out_(view_(ev, id));
+  return view_(ev, id);
 }
 
 // 카카오 로그인: 인가 코드를 토큰으로 바꾸고 카카오 계정 번호와 프로필 이름을 확인한 뒤, 서명한 로그인 토큰을 준다.
@@ -148,7 +168,8 @@ function kakaoLogin_(code, redirect) {
   const acc = me.kakao_account || {};
   const nick = String((acc.profile && acc.profile.nickname) || (me.properties && me.properties.nickname) || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 30);
   if (!nick) return { ok: false, error: '카카오 이름 제공에 동의해야 응답할 수 있어요' };
-  return { ok: true, token: signToken_({ k: k, n: nick, x: Date.now() + LOGIN_DAYS * 864e5 }), name: nick };
+  // who 는 같은 요청 안에서 응답 저장에만 쓰고 doPost 가 지운다 (밖으로 내보내지 않는다).
+  return { ok: true, token: signToken_({ k: k, n: nick, x: Date.now() + LOGIN_DAYS * 864e5 }), name: nick, who: { k: k, n: nick } };
 }
 
 // 로그인 토큰: base64(JSON).HMAC-SHA256. 서명 키는 스크립트 속성 SIGN_KEY (없으면 만든다).
@@ -182,7 +203,7 @@ function verifyToken_(t) {
 // 주최자 전용: 그 모임의 응답과 카카오 이름. 최근에 바뀐 것부터.
 function listResponses_(eid) {
   const code = label => Object.keys(STATUS).find(k => STATUS[k] === label);
-  const rows = rows_(sheet_(RESP_SHEET, RESP_HEAD), RESP_HEAD.length)
+  const rows = data_(RESP_SHEET, RESP_HEAD)
     .filter(r => r[0] && String(r[1]) === eid && r[2])
     .map(r => ({
       n: String(r[2]),
@@ -254,6 +275,7 @@ function editEvent_(ev, raw, id) {
     const idx = rows_(sh, EVENT_HEAD.length).findIndex(r => String(r[0]).trim() === ev.id);
     if (idx < 0) return { ok: false, error: '모임을 찾을 수 없어요' };
     sh.getRange(idx + 2, 1, 1, made.row.length).setValues([made.row]);
+    dropCache_();
   } finally {
     lock.releaseLock();
   }
@@ -274,6 +296,7 @@ function createEvent_(raw) {
     const made = eventRow_(eid, raw);
     if (made.error) return { ok: false, error: made.error };
     sh.appendRow(made.row);
+    dropCache_();
   } finally {
     lock.releaseLock();
   }
@@ -312,14 +335,14 @@ function searchPlace_(q) {
 // 주최자 페이지용 모임 목록: 모임 정보와 응답 수. 손님 이름·기기 id 는 넣지 않는다.
 function listEvents_() {
   const count = {};
-  rows_(sheet_(RESP_SHEET, RESP_HEAD), RESP_HEAD.length).forEach(r => {
+  data_(RESP_SHEET, RESP_HEAD).forEach(r => {
     const eid = String(r[1]);
     if (!r[0] || !r[2]) return;
     const c = count[eid] || (count[eid] = { yes: 0, maybe: 0, no: 0 });
     const s = Object.keys(STATUS).find(k => STATUS[k] === String(r[3])) || 'maybe';
     c[s]++;
   });
-  return rows_(sheet_(EVENT_SHEET, EVENT_HEAD), EVENT_HEAD.length)
+  return data_(EVENT_SHEET, EVENT_HEAD)
     .map(r => parseEvent_(String(r[0]).trim(), r))
     .filter(Boolean)
     .sort((a, b) => a.when - b.when)
@@ -351,7 +374,7 @@ function eventJson_(ev) {
 
 function event_(eid) {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(eid)) return null;
-  const r = rows_(sheet_(EVENT_SHEET, EVENT_HEAD), EVENT_HEAD.length).find(r => String(r[0]).trim() === eid);
+  const r = data_(EVENT_SHEET, EVENT_HEAD).find(r => String(r[0]).trim() === eid);
   return r ? parseEvent_(eid, r) : null;
 }
 
@@ -386,7 +409,7 @@ function parseEvent_(eid, r) {
 
 function list_(eid, id) {
   const code = label => Object.keys(STATUS).find(k => STATUS[k] === label);
-  return rows_(sheet_(RESP_SHEET, RESP_HEAD), RESP_HEAD.length)
+  return data_(RESP_SHEET, RESP_HEAD)
     .filter(r => r[0] && String(r[1]) === eid && r[2])
     .map(r => ({
       n: String(r[2]),
@@ -405,6 +428,32 @@ function sheet_(name, head) {
     sh.setFrozenRows(1);
   }
   return sh;
+}
+
+// 읽기 전용 시트 값. 캐시에 있으면 시트를 열지 않는다. 날짜 칸은 캐시를 거치면 ISO 문자열이 되는데 toDate_ 가 둘 다 읽는다.
+// 저장할 줄을 찾을 때는 캐시가 아니라 rows_ 로 시트를 직접 읽는다.
+function data_(name, head) {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('rows:' + name);
+  if (hit) {
+    try { return JSON.parse(hit); } catch (err) {}
+  }
+  const rows = rows_(sheet_(name, head), head.length);
+  const json = JSON.stringify(rows);
+  if (json.length < 30000) cache.put('rows:' + name, json, CACHE_SEC); // 캐시 한 칸은 100KB 까지 (한글 3바이트 기준 여유)
+  return rows;
+}
+
+function dropCache_() {
+  CacheService.getScriptCache().removeAll(['rows:' + EVENT_SHEET, 'rows:' + RESP_SHEET]);
+}
+
+// 시트를 손으로 고치면(단순 트리거) 캐시를 지운다. 편집기에서 직접 실행해도 된다.
+function onEdit() {
+  dropCache_();
+}
+function clearCache() {
+  dropCache_();
 }
 
 function rows_(sh, width) {
