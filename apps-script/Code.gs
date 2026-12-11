@@ -41,7 +41,7 @@
 const EVENT_SHEET = '모임';
 const RESP_SHEET = '응답';
 const EVENT_HEAD = ['id', '주최자', '제목', '일시', '장소', '주소', '지도 링크', '응답 마감', '안내 문구', '동반 최대'];
-const RESP_HEAD = ['기기 id', '모임 id', '이름', '상태', '동반', '한마디', '수정 시각', '카카오 id', '카카오 이름'];
+const RESP_HEAD = ['기기 id', '모임 id', '이름', '상태', '동반', '한마디', '수정 시각', '카카오 id', '카카오 이름', '카카오 사진'];
 const STATUS = { yes: '갈게요', maybe: '고민 중', no: '못 가요' };
 const DEADLINE_DAYS_BEFORE = 7; // '응답 마감'을 비워두면 모임 7일 전 밤 11:59 까지
 const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit', 'place', 'responses'];
@@ -141,7 +141,9 @@ function saveAnswer_(body, who) {
     // 같은 카카오 계정의 응답이 있으면 그 줄, 없으면 이 기기의 로그인 전 응답 줄을 바꾼다.
     let idx = rows.findIndex(r => String(r[1]) === ev.id && String(r[7]) === who.k);
     if (idx < 0) idx = rows.findIndex(r => String(r[1]) === ev.id && r[0] === id && !r[7]);
-    const row = [id, ev.id, n, STATUS[s], 0, m, new Date(), who.k, clean_(who.n, 30)];
+    // 카카오 사진: 이번 로그인 토큰에 있으면 그것, 없으면(사진 기능 전에 로그인한 토큰) 그 줄의 사진을 그대로 둔다.
+    const photo = who.p || (idx >= 0 ? photo_(rows[idx][9]) : '');
+    const row = [id, ev.id, n, STATUS[s], 0, m, new Date(), who.k, clean_(who.n, 30), photo];
     if (idx >= 0) sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
     dropCache_();
@@ -177,8 +179,11 @@ function kakaoLogin_(code, redirect) {
   const acc = me.kakao_account || {};
   const nick = String((acc.profile && acc.profile.nickname) || (me.properties && me.properties.nickname) || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 30);
   if (!nick) return { ok: false, error: '카카오 이름 제공에 동의해야 응답할 수 있어요' };
+  // 프로필 사진(작은 썸네일). 기본 이미지면 쓰지 않는다 → 화면은 이름 첫 글자 아바타.
+  const prof = acc.profile || {};
+  const photo = prof.is_default_image ? '' : photo_(prof.thumbnail_image_url || (me.properties && me.properties.thumbnail_image) || '');
   // who 는 같은 요청 안에서 응답 저장에만 쓰고 doPost 가 지운다 (밖으로 내보내지 않는다).
-  return { ok: true, token: signToken_({ k: k, n: nick, x: Date.now() + LOGIN_DAYS * 864e5 }), name: nick, who: { k: k, n: nick } };
+  return { ok: true, token: signToken_({ k: k, n: nick, p: photo, x: Date.now() + LOGIN_DAYS * 864e5 }), name: nick, photo: photo, who: { k: k, n: nick, p: photo } };
 }
 
 // 로그인 토큰: base64(JSON).HMAC-SHA256. 서명 키는 스크립트 속성 SIGN_KEY (없으면 만든다).
@@ -203,7 +208,7 @@ function verifyToken_(t) {
   if (Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, signKey_())) !== t.slice(i + 1)) return null;
   try {
     const o = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(body)).getDataAsString());
-    return o && o.k && o.n && o.x > Date.now() ? { k: String(o.k), n: String(o.n) } : null;
+    return o && o.k && o.n && o.x > Date.now() ? { k: String(o.k), n: String(o.n), p: photo_(o.p) } : null;
   } catch (err) {
     return null;
   }
@@ -426,7 +431,14 @@ function list_(eid, id, k) {
       s: code(String(r[3])) || 'maybe',
       m: String(r[5] || ''),
       mine: k ? String(r[7]) === k || (!r[7] && !!id && r[0] === id) : !!id && r[0] === id,
+      p: photo_(r[9]),
     }));
+}
+
+// 카카오 프로필 사진 주소만 통과시킨다 (카카오 CDN 의 https 주소). http 로 오면 https 로 바꾼다.
+function photo_(v) {
+  const u = String(v || '').trim().replace(/^http:\/\//, 'https://');
+  return /^https:\/\/[a-z0-9.-]+\.kakaocdn\.net\/[^\s"'<>]{1,400}$/.test(u) ? u : '';
 }
 
 function sheet_(name, head) {

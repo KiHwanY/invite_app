@@ -55,7 +55,7 @@ function urlFetch(url, opt) {
   if (!KAKAO_REST_KEY && url.startsWith('https://kapi.kakao.com/v2/user/me')) {
     // 가짜 로그인 코드 끝의 숫자로 계정을 나눈다 (dev-1, dev-2 …)
     const n = (String((opt && opt.headers && opt.headers.Authorization) || '').match(/(\d+)$/) || [, '1'])[1];
-    return reply(200, JSON.stringify({ id: 900000 + Number(n), kakao_account: { profile: { nickname: '로컬 손님 ' + n } } }));
+    return reply(200, JSON.stringify({ id: 900000 + Number(n), kakao_account: { profile: { nickname: '로컬 손님 ' + n, thumbnail_image_url: 'http://k.kakaocdn.net/dn/dev/local' + n + '_110x110.jpg', is_default_image: n === '9' } } }));
   }
   if (!KAKAO_REST_KEY) {
     const q = new URL(url).searchParams.get('query') || '';

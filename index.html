@@ -119,7 +119,8 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .guests{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:14px 8px}
 .guests li{display:grid;justify-items:center;gap:4px;text-align:center}
 .av{position:relative;width:54px;height:54px;border-radius:50%;background:var(--c);border:2.5px solid var(--plum);display:grid;place-items:center;font:22px Jua,sans-serif;color:var(--plum)}
-.bd{position:absolute;right:-6px;bottom:-4px;width:24px;height:24px}
+.bd{position:absolute;right:-6px;bottom:-4px;width:24px;height:24px;z-index:1}
+.av .ph{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;background:var(--c)}
 .gn{font-size:14px;font-weight:500;line-height:1.3}
 .gn em{font-style:normal;font-size:12px;background:var(--tom);color:#fff;border-radius:6px;padding:0 5px;margin-left:2px}
 .empty{grid-column:1/-1;color:var(--soft)}
@@ -431,8 +432,10 @@ const save=()=>{if(LIVE)return;try{localStorage.setItem('rsvp-me-v1',JSON.string
 const newId=()=>{try{return crypto.randomUUID()}catch(e){return Array.from({length:32},()=>Math.floor(Math.random()*16).toString(16)).join('')}};
 let myId=null;
 try{myId=localStorage.getItem('rsvp-id-v1');if(!myId){myId=newId();localStorage.setItem('rsvp-id-v1',myId)}}catch(e){myId=myId||newId()}
+/* 카카오 프로필 사진 주소(카카오 CDN https)만 쓴다. 없거나 이상하면 이름 첫 글자 아바타 */
+const okPhoto=v=>typeof v==='string'&&/^https:\/\/[a-z0-9.-]+\.kakaocdn\.net\/[^\s"'<>]+$/.test(v)?v:'';
 const take=res=>{
-  guests=Array.isArray(res.list)?res.list.filter(g=>g&&typeof g.n==='string'&&L[g.s]).map(g=>({n:g.n,s:g.s,m:typeof g.m==='string'?g.m:'',mine:!!g.mine})):[];
+  guests=Array.isArray(res.list)?res.list.filter(g=>g&&typeof g.n==='string'&&L[g.s]).map(g=>({n:g.n,s:g.s,m:typeof g.m==='string'?g.m:'',mine:!!g.mine,p:okPhoto(g.p)})):[];
   me=guests.find(g=>g.mine)||null;
   if(res.closed)closed=true;
 };
@@ -471,7 +474,7 @@ function render(){
     $('wall').innerHTML='';
     return;
   }
-  $('guests').innerHTML=shown.map(g=>`<li><span class="av" style="--c:${COL[hash(g.n)%COL.length]}">${esc([...g.n][0])}<span class="bd">${face(g.s)}</span></span><span class="gn">${esc(g.n)}${g.mine?'<em>나</em>':''}</span></li>`).join('')||'<li class="empty">아직 아무도 없어요</li>';
+  $('guests').innerHTML=shown.map(g=>`<li><span class="av" style="--c:${COL[hash(g.n)%COL.length]}">${esc([...g.n][0])}${g.p?`<img class="ph" src="${esc(g.p)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">`:''}<span class="bd">${face(g.s)}</span></span><span class="gn">${esc(g.n)}${g.mine?'<em>나</em>':''}</span></li>`).join('')||'<li class="empty">아직 아무도 없어요</li>';
   const msgs=list.filter(g=>g.m);
   $('wall').innerHTML=msgs.map(g=>`<li><div class="who"><span>${face(g.s)}</span>${esc(g.n)}</div><p>${esc(g.m)}</p></li>`).join('');
 }
@@ -510,7 +513,7 @@ function send(ans,retried){
   if(!LIVE){me={...ans,t:Date.now()};save();finish();return}
   if(!login){goLogin(ans);return}
   const seq=++sendSeq,before={guests,me};
-  const mine={n:ans.n,s:ans.s,m:ans.m||'',mine:true};
+  const mine={n:ans.n,s:ans.s,m:ans.m||'',mine:true,p:okPhoto(login.p)||(me&&me.p)||''};
   guests=[mine,...guests.filter(g=>!g.mine)];me=mine;state='ok';
   finish();$('saving').hidden=false;
   const undo=msg=>{
@@ -622,7 +625,7 @@ function drawMap(){
 }
 
 /* ---------- 카카오 로그인 ----------
-   응답하려면 카카오 로그인이 필요하다. 카카오 이름은 주최자만 보고, 명단에는 손님이 적은 이름만 나간다.
+   응답하려면 카카오 로그인이 필요하다. 카카오 이름은 주최자만 보고, 명단에는 손님이 적은 이름과 카카오 프로필 사진이 나간다.
    응답 보내기 → (로그인 전이면) 적은 답을 sessionStorage 에 두고 카카오 로그인 → 돌아오면 Apps Script 가
    카카오 계정을 확인해 로그인 토큰을 주고, 적어 둔 답을 그대로 이어서 보낸다. */
 const LOGIN_STORE='rsvp-kakao-v1',DRAFT_STORE='rsvp-draft-v1',STATE_STORE='rsvp-state-v1';
@@ -638,10 +641,10 @@ function showLogin(){
   if(!LIVE)return;
   const w=$('who');w.hidden=false;
   if(login){
-    w.innerHTML='카카오 <b></b> 계정으로 응답해요. 카카오 이름은 주최자만 봐요.<button type="button" id="swap">다른 계정</button>';
+    w.innerHTML='카카오 <b></b> 계정으로 응답해요.<button type="button" id="swap">다른 계정</button>';
     w.querySelector('b').textContent=login.n;
     $('swap').addEventListener('click',()=>{switchAccount=true;setLogin(null)});
-  }else w.textContent='보내기를 누르면 카카오 로그인으로 넘어가요. 카카오 이름은 주최자만 보고, 명단에는 위에 적은 이름만 보여요.';
+  }else w.textContent='보내기를 누르면 카카오 로그인으로 넘어가요. 명단에는 위에 적은 이름과 카카오 프로필 사진이 보여요.';
   if(!$('go').disabled)$('go').textContent=login?'응답 보내기':'카카오 로그인하고 보내기';
 }
 function loadKakao(){
@@ -679,7 +682,7 @@ function finishLogin(){
     .then(x=>x.json())
     .then(res=>{
       if(!res.ok)return done(false,res.error||'카카오 로그인을 마치지 못했어요');
-      setLogin({t:res.token,n:res.name,x:Date.now()+179*864e5});
+      setLogin({t:res.token,n:res.name,p:okPhoto(res.photo),x:Date.now()+179*864e5});
       const r=done(true,'');
       if(answer&&res.saved&&typeof res.saved==='object')r.saved=res.saved; /* 예전 Apps Script 면 saved 가 없어서 아래에서 따로 보낸다 */
       return r;
@@ -810,7 +813,7 @@ $('edForm').addEventListener('submit',e=>{
     .finally(()=>{b.disabled=false;b.textContent='저장하기'});
 });
 if(LIVE){
-  $('fine').textContent='응답은 주최자의 구글 시트에 저장돼요. 카카오 이름은 주최자만 보고, 이 링크를 받은 사람에게는 적은 이름과 한마디만 보여요.';
+  $('fine').textContent='응답은 주최자의 구글 시트에 저장돼요. 카카오 이름은 주최자만 보고, 이 링크를 받은 사람에게는 적은 이름, 카카오 프로필 사진, 한마디가 보여요.';
   showLogin();render();
   /* 카카오에서 돌아왔고 확인값이 맞으면, 적어 둔 답(pre)을 서버 응답 전에 바로 완료 화면으로 보여준다 */
   const pre=OAUTH&&!OAUTH.error?keep.get(DRAFT_STORE,sessionStorage):null;
