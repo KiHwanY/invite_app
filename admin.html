@@ -230,7 +230,11 @@ function reload(){
 }
 $('reload').addEventListener('click',()=>reload().then(()=>toast('목록을 새로 불러왔어요')));
 
-const link=id=>new URL('/?e='+encodeURIComponent(id),location.href).href;
+/* 손님 링크. 속도: 모임 정보 요약(i)을 링크에 넣어서, 처음 여는 손님도 서버 응답(2~3초) 전에 카드와 일시·장소를 본다.
+   서버 응답이 오면 그 값으로 바뀌므로, 링크를 보낸 뒤 모임을 고쳐도 손님은 곧 최신 정보를 본다. 안내 문구는 길어서 넣지 않는다 */
+const b64url=t=>{const b=new TextEncoder().encode(t);let s='';b.forEach(c=>{s+=String.fromCharCode(c)});return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const snap=ev=>b64url(JSON.stringify([ev.host||'',ev.title||'',Math.floor(new Date(ev.when)/6e4),ev.place||'',ev.address||'',Math.floor(new Date(ev.deadline)/6e4)]));
+const link=ev=>new URL('/?e='+encodeURIComponent(ev.id)+'&i='+snap(ev),location.href).href;
 
 function drawList(){
   const now=new Date();
@@ -249,7 +253,7 @@ function drawList(){
         <div class="acts">
           <button type="button" class="ghost kakao" data-act="share">카카오톡 공유</button>
           <button type="button" class="ghost" data-act="copy">링크 복사</button>
-          <a class="ghost" href="${esc(link(ev.id))}" target="_blank" rel="noopener">초대장 보기</a>
+          <a class="ghost" href="${esc(link(ev))}" target="_blank" rel="noopener">초대장 보기</a>
           <button type="button" class="ghost" data-act="resp" aria-expanded="${openResp.has(ev.id)}">${openResp.has(ev.id)?'응답 닫기':'응답 보기'}</button>
           <button type="button" class="ghost" data-act="edit">수정</button>
         </div>
@@ -267,7 +271,7 @@ $('events').addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;
   const ev=events.find(x=>x.id===b.closest('.ev').dataset.id);if(!ev)return;
   const act=b.dataset.act;
-  if(act==='copy')copy(link(ev.id));
+  if(act==='copy')copy(link(ev));
   else if(act==='share')share(ev);
   else if(act==='resp')toggleResp(ev.id);
   else startEdit(ev);
@@ -307,8 +311,8 @@ function loadKakao(){
   return kakaoSdk;
 }
 function share(ev){
-  if(!window.KAKAO_JS_KEY){copy(link(ev.id));return}
-  const w=new Date(ev.when),url=link(ev.id);
+  if(!window.KAKAO_JS_KEY){copy(link(ev));return}
+  const w=new Date(ev.when),url=link(ev);
   const text=[String(ev.title||'').replace(/\s*\n\s*/g,' '),`${md(w)} ${WD[w.getDay()]}요일 ${clock(w)}${ev.place?' · '+ev.place:''}`,'참석 여부를 알려 주세요!'].join('\n').slice(0,200);
   loadKakao()
     .then(()=>Kakao.Share.sendDefault({objectType:'text',text,link:{mobileWebUrl:url,webUrl:url},buttonTitle:'초대장 열기'}))
