@@ -9,7 +9,7 @@
  * 실행: npm run dev  (또는 node dev/server.js)
  * 포트 변경: PORT=9000 npm run dev
  * 주최자 수정 비밀번호: 기본 local-edit, 바꾸려면 EDIT_KEY=... npm run dev
- * 장소 검색: 기본은 가짜 결과. 실제 카카오 검색은 KAKAO_REST_KEY=... npm run dev
+ * 장소 검색·카카오 로그인: 기본은 가짜(로그인은 '로컬 손님' 계정으로 바로 돌아온다). 실제 카카오는 KAKAO_REST_KEY=... npm run dev
  * 초기화: 서버를 끄고 dev/data.json 을 지운 뒤 다시 실행
  */
 process.env.TZ = 'Asia/Seoul'; // Apps Script 프로젝트 시간대와 맞춘다
@@ -19,6 +19,7 @@ const http = require('http');
 const path = require('path');
 const vm = require('vm');
 const { execFileSync } = require('child_process');
+const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const CODE = path.join(ROOT, 'apps-script', 'Code.gs');
@@ -28,11 +29,32 @@ const MAX_BODY = 16 * 1024;
 // 로컬 전용 주최자 비밀번호 (Apps Script 의 스크립트 속성 EDIT_KEY 대신). 실제 비밀번호는 여기 쓰지 않는다.
 const EDIT_KEY = process.env.EDIT_KEY || 'local-edit';
 const cache = new Map(); // CacheService 흉내 (서버가 켜져 있는 동안만)
+const props = new Map(); // 스크립트 속성 setProperty 흉내 (SIGN_KEY 등, 서버가 켜져 있는 동안만)
+
+// Apps Script Utilities 중 쓰는 것만. 바이트 배열은 Apps Script 처럼 -128~127 정수 배열이다.
+const toBuf = v => (typeof v === 'string' ? Buffer.from(v, 'utf8') : Buffer.from(v.map(b => b & 255)));
+const toBytes = buf => Array.from(buf, b => (b > 127 ? b - 256 : b));
+const UTILS = {
+  Charset: { UTF_8: 'UTF-8' },
+  getUuid: () => crypto.randomUUID(),
+  computeHmacSha256Signature: (value, key) => toBytes(crypto.createHmac('sha256', toBuf(key)).update(toBuf(value)).digest()),
+  base64EncodeWebSafe: data => toBuf(data).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
+  base64DecodeWebSafe: str => toBytes(Buffer.from(String(str).replace(/-/g, '+').replace(/_/g, '/'), 'base64')),
+  newBlob: bytes => ({ getDataAsString: () => toBuf(bytes).toString('utf8') }),
+};
 const KAKAO_REST_KEY = process.env.KAKAO_REST_KEY || '';
 
 // UrlFetchApp 흉내. 카카오 키가 있으면 curl 로 실제 요청하고, 없으면 검색어로 가짜 장소 2개를 만든다.
 function urlFetch(url, opt) {
   const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => body });
+  if (!KAKAO_REST_KEY && url.startsWith('https://kauth.kakao.com/oauth/token')) {
+    return reply(200, JSON.stringify({ access_token: 'fake-access-' + String((opt && opt.payload && opt.payload.code) || '') }));
+  }
+  if (!KAKAO_REST_KEY && url.startsWith('https://kapi.kakao.com/v2/user/me')) {
+    // 가짜 로그인 코드 끝의 숫자로 계정을 나눈다 (dev-1, dev-2 …)
+    const n = (String((opt && opt.headers && opt.headers.Authorization) || '').match(/(\d+)$/) || [, '1'])[1];
+    return reply(200, JSON.stringify({ id: 900000 + Number(n), kakao_account: { profile: { nickname: '로컬 손님 ' + n } } }));
+  }
   if (!KAKAO_REST_KEY) {
     const q = new URL(url).searchParams.get('query') || '';
     const docs = [1, 2].map(i => ({
@@ -45,6 +67,7 @@ function urlFetch(url, opt) {
     return reply(200, JSON.stringify({ documents: docs }));
   }
   const args = ['-s', '-w', '\n%{http_code}', url];
+  if (opt && opt.method === 'post') Object.entries(opt.payload || {}).forEach(([k, v]) => args.push('--data-urlencode', `${k}=${v}`));
   Object.entries((opt && opt.headers) || {}).forEach(([k, v]) => args.unshift('-H', `${k}: ${v}`));
   const out = execFileSync('curl', args, { encoding: 'utf8' });
   const i = out.lastIndexOf('\n');
@@ -109,7 +132,13 @@ function run(fn) {
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ content: s, setMimeType() { return this; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'EDIT_KEY' ? EDIT_KEY : k === 'KAKAO_REST_KEY' ? KAKAO_REST_KEY || 'local-fake' : null) }) },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: k => (k === 'EDIT_KEY' ? EDIT_KEY : k === 'KAKAO_REST_KEY' ? KAKAO_REST_KEY || 'local-fake' : props.has(k) ? props.get(k) : null),
+        setProperty: (k, v) => { props.set(k, String(v)); },
+      }),
+    },
+    Utilities: UTILS,
     UrlFetchApp: { fetch: urlFetch },
     CacheService: {
       getScriptCache: () => ({
@@ -167,7 +196,11 @@ function file(res, pathname) {
     return send(res, 404, 'text/plain; charset=utf-8', '없는 파일이에요');
   }
   let body = fs.readFileSync(abs);
-  if (rel === '/index.html' || rel === '/admin.html') body = body.toString('utf8').replace(/window\.INVITE_API\s*=\s*(['"]).*?\1;/, "window.INVITE_API='/api';");
+  if (rel === '/index.html' || rel === '/admin.html') {
+    body = body.toString('utf8').replace(/window\.INVITE_API\s*=\s*(['"]).*?\1;/, "window.INVITE_API='/api';");
+    // 실제 카카오 키가 없으면 카카오 로그인 대신 가짜 코드로 바로 돌아오게 한다
+    if (!KAKAO_REST_KEY) body = body.replace('</head>', '<script>window.DEV_FAKE_KAKAO=true;</script>\n</head>');
+  }
   send(res, 200, type, body);
 }
 

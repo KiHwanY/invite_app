@@ -11,6 +11,8 @@
 <script>
 /* 설정: index.html 과 같은 구글 Apps Script 웹 앱 URL(…/exec). 바꿀 때는 두 파일을 같이 바꾼다. */
 window.INVITE_API='https://script.google.com/macros/s/AKfycbx7PskyBRgepT5ZzvsdRcYYukIY3lb9JiGqvHCy-VrhFp91JXl1BsgifGOWfewV0mzRRg/exec';
+/* 카카오톡 공유에 쓰는 JavaScript 키 (index.html 과 같은 값) */
+window.KAKAO_JS_KEY='27166ebf6f6b5cc1fe2d6532cd9218da';
 </script>
 <style>
 /* 주최자 페이지: 초대장(index.html)과 같은 색과 글꼴. 비밀번호 확인 → 모임 만들기·고치기 + 내 모임 목록 */
@@ -70,6 +72,16 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .cnt{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;padding:0;list-style:none}
 .cnt li{font-size:13px;font-weight:700;padding:1px 10px;border-radius:999px;border:2px solid var(--plum);background:color-mix(in srgb,var(--c) 40%,var(--panel))}
 .acts{display:flex;flex-wrap:wrap;gap:8px}
+.ghost.kakao{background:#fee500;color:#191600}
+.ghost.kakao:hover{background:#f5dc00}
+.resp{margin-top:12px;border-top:2px dashed var(--line);padding-top:10px}
+.resp>p{margin:0 0 8px;font-size:13px;color:var(--soft)}
+.resp ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.resp li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:baseline;font-size:14px}
+.st{font-size:12px;font-weight:700;padding:0 8px;border-radius:999px;border:2px solid var(--plum);background:color-mix(in srgb,var(--c) 40%,var(--panel));white-space:nowrap}
+.kn{color:var(--soft);font-size:13px;margin-left:4px}
+.kn.none{font-style:italic}
+.rm{grid-column:2;color:var(--soft);font-size:13px}
 .empty{color:var(--soft);text-align:center;padding:28px 0}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;width:max-content;max-width:calc(100% - 32px)}
 .toast.on{transform:translate(-50%,0)}
@@ -215,10 +227,13 @@ function drawList(){
           <li style="--c:var(--tom)">갈게요 ${c.yes||0}</li><li style="--c:var(--but)">고민 중 ${c.maybe||0}</li><li style="--c:var(--lil)">못 가요 ${c.no||0}</li>
         </ul>
         <div class="acts">
+          <button type="button" class="ghost kakao" data-act="share">카카오톡 공유</button>
           <button type="button" class="ghost" data-act="copy">링크 복사</button>
           <a class="ghost" href="${esc(link(ev.id))}" target="_blank" rel="noopener">초대장 보기</a>
+          <button type="button" class="ghost" data-act="resp" aria-expanded="${openResp.has(ev.id)}">${openResp.has(ev.id)?'응답 닫기':'응답 보기'}</button>
           <button type="button" class="ghost" data-act="edit">수정</button>
         </div>
+        ${openResp.has(ev.id)?`<div class="resp">${respHtml(ev.id)}</div>`:''}
       </div></li>`;
   }).join(''):'<li class="empty">아직 모임이 없어요. 왼쪽에서 첫 모임을 만들어 보세요.</li>';
 }
@@ -231,9 +246,54 @@ function copy(text){
 $('events').addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;
   const ev=events.find(x=>x.id===b.closest('.ev').dataset.id);if(!ev)return;
-  if(b.dataset.act==='copy')copy(link(ev.id));
+  const act=b.dataset.act;
+  if(act==='copy')copy(link(ev.id));
+  else if(act==='share')share(ev);
+  else if(act==='resp')toggleResp(ev.id);
   else startEdit(ev);
 });
+
+/* 응답 보기: 손님이 적은 이름 옆에 카카오 이름을 같이 보여준다 (이 화면과 시트에서만 보인다) */
+const openResp=new Set(),respCache={};
+const SL={yes:['갈게요','var(--tom)'],maybe:['고민 중','var(--but)'],no:['못 가요','var(--lil)']};
+function respHtml(id){
+  const r=respCache[id];
+  if(r===undefined)return '<p>불러오는 중이에요</p>';
+  if(r===null)return '<p>응답을 불러오지 못했어요. 응답 닫기 후 다시 눌러 주세요</p>';
+  if(!r.length)return '<p>아직 응답이 없어요</p>';
+  return `<p>명단에는 손님이 적은 이름만 보이고, 카카오 이름은 여기서만 보여요.</p><ul>${r.map(x=>{
+    const [l,c]=SL[x.s]||SL.maybe,t=x.t?new Date(x.t):null;
+    return `<li><span class="st" style="--c:${c}">${l}</span><span><b>${esc(x.n)}</b>${x.kn?`<span class="kn">카카오 ${esc(x.kn)}</span>`:'<span class="kn none">로그인 전 응답</span>'}${t?`<span class="kn">· ${t.getMonth()+1}/${t.getDate()}</span>`:''}</span>${x.m?`<span class="rm">“${esc(x.m)}”</span>`:''}</li>`;
+  }).join('')}</ul>`;
+}
+function toggleResp(id){
+  if(openResp.has(id)){openResp.delete(id);drawList();return}
+  openResp.add(id);delete respCache[id];drawList();
+  call('responses',{e:id})
+    .then(res=>{respCache[id]=res.ok?res.responses||[]:null;drawList()})
+    .catch(e=>{if(e.message!=='auth'){respCache[id]=null;drawList()}});
+}
+
+/* 카카오톡 공유: 친구를 골라 초대장 링크를 보낸다. 사이트 도메인이 카카오 앱 Web 플랫폼에 등록돼 있어야 한다 */
+let kakaoSdk=null;
+function loadKakao(){
+  if(!kakaoSdk)kakaoSdk=new Promise((ok,no)=>{
+    const sc=document.createElement('script');
+    sc.src='https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js';
+    sc.onload=()=>{try{if(!Kakao.isInitialized())Kakao.init(String(window.KAKAO_JS_KEY||''));ok()}catch(e){no(e)}};
+    sc.onerror=()=>no(new Error('sdk'));
+    document.head.appendChild(sc);
+  });
+  return kakaoSdk;
+}
+function share(ev){
+  if(!window.KAKAO_JS_KEY){copy(link(ev.id));return}
+  const w=new Date(ev.when),url=link(ev.id);
+  const text=[String(ev.title||'').replace(/\s*\n\s*/g,' '),`${md(w)} ${WD[w.getDay()]}요일 ${clock(w)}${ev.place?' · '+ev.place:''}`,'참석 여부를 알려 주세요!'].join('\n').slice(0,200);
+  loadKakao()
+    .then(()=>Kakao.Share.sendDefault({objectType:'text',text,link:{mobileWebUrl:url,webUrl:url},buttonTitle:'초대장 열기'}))
+    .catch(()=>{toast('카카오톡 공유를 열지 못했어요. 링크 복사로 보내 주세요')});
+}
 
 const F=['eHost','eTitle','eWhen','eDl','ePlace','eAddr','eMap','eNote'];
 function resetForm(){

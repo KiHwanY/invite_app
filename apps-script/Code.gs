@@ -3,40 +3,48 @@
  *
  * 시트 구성
  * - '모임' 탭: 모임 한 줄 = 초대장 하나. 주최자가 직접 채운다. 링크는 index.html?e=<id>
- * - '응답' 탭: 손님 응답. (기기 id, 모임 id) 마다 한 줄이고, 다시 응답하면 그 줄이 바뀐다.
+ * - '응답' 탭: 손님 응답. (카카오 계정, 모임) 마다 한 줄이고, 다시 응답하면 그 줄이 바뀐다.
+ *   카카오 로그인 전 응답(카카오 칸이 빈 줄)은 기기 id 로 찾는다.
  *
  * API
  * - GET  ?e=<모임 id>&id=<기기 id> : 모임 정보, 마감 여부, 그 모임의 응답 명단. 내 응답에는 mine:true.
- * - POST {e, id, n, s, m}          : 응답 저장(덮어쓰기). 저장 후 GET 과 같은 형태로 돌려준다.
+ * - POST {action:'kakao', code, redirect} : 카카오 로그인 코드로 카카오 계정을 확인하고 서명한 로그인 토큰 t 를 준다.
+ * - POST {e, id, t, n, s, m}       : 응답 저장(덮어쓰기). 로그인 토큰 t 가 있어야 한다. 저장 후 GET 과 같은 형태로 돌려준다.
+ *   n 은 손님이 적은 이름(가명 가능)이고 명단에는 이것만 나간다. 카카오 이름은 주최자 전용 응답 보기에만 나간다.
  * 주최자 전용 (비밀번호 key 필요, 주최자 페이지 /admin 과 초대장의 배지 5번 탭 수정 화면에서 쓴다)
  * - POST {action:'unlock', key}                  : 비밀번호 확인.
  * - POST {action:'list', key}                    : 모든 모임과 응답 수(갈게요·고민 중·못 가요).
  * - POST {action:'create', key, event:{...}}     : 새 모임. id 는 8자리 무작위로 정하고, 갱신된 목록을 돌려준다.
  * - POST {action:'edit', e, key, id, event:{...}} : 모임 정보 수정. 저장 후 GET 과 같은 형태로 돌려준다.
  * - POST {action:'place', key, q}                : 카카오 장소 검색. 가게 이름으로 주소와 카카오맵 링크를 찾는다.
+ * - POST {action:'responses', key, e}           : 그 모임의 응답과 카카오 이름(주최자만 본다).
  * - 기기 id 와 다른 모임의 정보는 절대 내보내지 않는다.
  *
  * 주최자 비밀번호: 프로젝트 설정 > 스크립트 속성에 EDIT_KEY 를 8자 이상으로 넣는다.
  * 없으면 화면에서 수정할 수 없다(시트에서 직접 고치면 된다). 15분 안에 10번 틀리면 15분 동안 잠근다.
  *
- * 장소 검색: 스크립트 속성에 KAKAO_REST_KEY(카카오 개발자 REST API 키)를 넣는다. 키는 브라우저로 내보내지 않는다.
+ * 장소 검색·카카오 로그인: 스크립트 속성에 KAKAO_REST_KEY(카카오 개발자 REST API 키)를 넣는다. 키는 브라우저로 내보내지 않는다.
+ * 카카오 로그인에서 Client Secret 을 켰다면 KAKAO_CLIENT_SECRET 에 넣는다. 로그인 토큰 서명 키 SIGN_KEY 는 처음 쓸 때 자동으로 만든다.
  * 동반 인원은 쓰지 않는다. 기존 시트와 칸이 어긋나지 않도록 '동반 최대', '동반' 열은 남겨두고 0 으로 채운다.
  *
  * 시간은 Apps Script 프로젝트 시간대(appsscript.json: Asia/Seoul) 기준이다.
  * 처음 한 번 편집기에서 setup 을 실행하면 두 탭과 예시 모임 한 줄이 만들어진다.
+ * 이미 쓰던 시트라면 setup 이 빠진 머리글(카카오 id, 카카오 이름)만 채운다.
  */
 const EVENT_SHEET = '모임';
 const RESP_SHEET = '응답';
 const EVENT_HEAD = ['id', '주최자', '제목', '일시', '장소', '주소', '지도 링크', '응답 마감', '안내 문구', '동반 최대'];
-const RESP_HEAD = ['기기 id', '모임 id', '이름', '상태', '동반', '한마디', '수정 시각'];
+const RESP_HEAD = ['기기 id', '모임 id', '이름', '상태', '동반', '한마디', '수정 시각', '카카오 id', '카카오 이름'];
 const STATUS = { yes: '갈게요', maybe: '고민 중', no: '못 가요' };
 const DEADLINE_DAYS_BEFORE = 7; // '응답 마감'을 비워두면 모임 7일 전 밤 11:59 까지
-const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit', 'place'];
+const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit', 'place', 'responses'];
+const LOGIN_DAYS = 180; // 로그인 토큰 유효 기간
 const ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // 헷갈리는 l, o, 0, 1 은 뺀다
 
 function setup() {
   const ev = sheet_(EVENT_SHEET, EVENT_HEAD);
-  sheet_(RESP_SHEET, RESP_HEAD);
+  fixHead_(ev, EVENT_HEAD);
+  fixHead_(sheet_(RESP_SHEET, RESP_HEAD), RESP_HEAD);
   if (ev.getLastRow() < 2) {
     ev.appendRow([
       'sample',
@@ -67,6 +75,8 @@ function doPost(e) {
   } catch (err) {
     return out_({ ok: false, error: '잘못된 요청이에요' });
   }
+  if (body.action === 'kakao') return out_(kakaoLogin_(body.code, body.redirect));
+
   // 주최자 전용 요청: 비밀번호가 맞을 때만 처리한다.
   if (ADMIN_ACTIONS.indexOf(body.action) >= 0) {
     const denied = checkKey_(body.key);
@@ -75,6 +85,7 @@ function doPost(e) {
     if (body.action === 'list') return out_({ ok: true, events: listEvents_() });
     if (body.action === 'create') return out_(createEvent_(body.event));
     if (body.action === 'place') return out_(searchPlace_(body.q));
+    if (body.action === 'responses') return out_(listResponses_(String(body.e || '')));
     const target = event_(String(body.e || ''));
     if (!target) return out_({ ok: false, error: '모임을 찾을 수 없어요' });
     return out_(editEvent_(target, body.event, String(body.id || '')));
@@ -91,19 +102,103 @@ function doPost(e) {
   const s = String(body.s || '');
   if (!Object.prototype.hasOwnProperty.call(STATUS, s)) return out_({ ok: false, error: '참석 여부를 골라주세요' });
   const m = clean_(body.m, 80);
+  const who = verifyToken_(body.t);
+  if (!who) return out_({ ok: false, login: true, error: '카카오 로그인이 필요해요' });
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
     const sh = sheet_(RESP_SHEET, RESP_HEAD);
-    const idx = rows_(sh, RESP_HEAD.length).findIndex(r => r[0] === id && String(r[1]) === ev.id);
-    const row = [id, ev.id, n, STATUS[s], 0, m, new Date()];
+    const rows = rows_(sh, RESP_HEAD.length);
+    // 같은 카카오 계정의 응답이 있으면 그 줄, 없으면 이 기기의 로그인 전 응답 줄을 바꾼다.
+    let idx = rows.findIndex(r => String(r[1]) === ev.id && String(r[7]) === who.k);
+    if (idx < 0) idx = rows.findIndex(r => String(r[1]) === ev.id && r[0] === id && !r[7]);
+    const row = [id, ev.id, n, STATUS[s], 0, m, new Date(), who.k, clean_(who.n, 30)];
     if (idx >= 0) sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
   } finally {
     lock.releaseLock();
   }
   return out_(view_(ev, id));
+}
+
+// 카카오 로그인: 인가 코드를 토큰으로 바꾸고 카카오 계정 번호와 프로필 이름을 확인한 뒤, 서명한 로그인 토큰을 준다.
+// 카카오 액세스 토큰은 저장하지 않는다.
+function kakaoLogin_(code, redirect) {
+  code = String(code || '').slice(0, 512);
+  redirect = String(redirect || '');
+  if (!code || !/^https?:\/\/[^\s?#]{1,180}\/$/.test(redirect)) return { ok: false, error: '잘못된 요청이에요' };
+  const props = PropertiesService.getScriptProperties();
+  const rest = props.getProperty('KAKAO_REST_KEY') || '';
+  if (!rest) return { ok: false, error: '카카오 로그인이 아직 준비되지 않았어요. 주최자에게 알려 주세요' };
+  const payload = { grant_type: 'authorization_code', client_id: rest, redirect_uri: redirect, code: code };
+  const secret = props.getProperty('KAKAO_CLIENT_SECRET');
+  if (secret) payload.client_secret = secret;
+  const tr = UrlFetchApp.fetch('https://kauth.kakao.com/oauth/token', { method: 'post', payload: payload, muteHttpExceptions: true });
+  let tok = {};
+  try { tok = JSON.parse(tr.getContentText()); } catch (err) {}
+  if (tr.getResponseCode() !== 200 || !tok.access_token) {
+    return { ok: false, error: '카카오 로그인을 마치지 못했어요. 다시 시도해 주세요', detail: String(tok.error_code || tok.error || tr.getResponseCode()) };
+  }
+  const ur = UrlFetchApp.fetch('https://kapi.kakao.com/v2/user/me', { headers: { Authorization: 'Bearer ' + tok.access_token }, muteHttpExceptions: true });
+  let me = {};
+  try { me = JSON.parse(ur.getContentText()); } catch (err) {}
+  const k = me.id == null ? '' : String(me.id);
+  if (ur.getResponseCode() !== 200 || !k) return { ok: false, error: '카카오 계정 정보를 받지 못했어요. 다시 시도해 주세요' };
+  const acc = me.kakao_account || {};
+  const nick = String((acc.profile && acc.profile.nickname) || (me.properties && me.properties.nickname) || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 30);
+  if (!nick) return { ok: false, error: '카카오 이름 제공에 동의해야 응답할 수 있어요' };
+  return { ok: true, token: signToken_({ k: k, n: nick, x: Date.now() + LOGIN_DAYS * 864e5 }), name: nick };
+}
+
+// 로그인 토큰: base64(JSON).HMAC-SHA256. 서명 키는 스크립트 속성 SIGN_KEY (없으면 만든다).
+function signKey_() {
+  const props = PropertiesService.getScriptProperties();
+  let k = props.getProperty('SIGN_KEY');
+  if (!k) {
+    k = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('SIGN_KEY', k);
+  }
+  return k;
+}
+function signToken_(o) {
+  const body = Utilities.base64EncodeWebSafe(JSON.stringify(o), Utilities.Charset.UTF_8);
+  return body + '.' + Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, signKey_()));
+}
+function verifyToken_(t) {
+  t = String(t || '');
+  const i = t.lastIndexOf('.');
+  if (i < 1 || t.length > 2000) return null;
+  const body = t.slice(0, i);
+  if (Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, signKey_())) !== t.slice(i + 1)) return null;
+  try {
+    const o = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(body)).getDataAsString());
+    return o && o.k && o.n && o.x > Date.now() ? { k: String(o.k), n: String(o.n) } : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+// 주최자 전용: 그 모임의 응답과 카카오 이름. 최근에 바뀐 것부터.
+function listResponses_(eid) {
+  const code = label => Object.keys(STATUS).find(k => STATUS[k] === label);
+  const rows = rows_(sheet_(RESP_SHEET, RESP_HEAD), RESP_HEAD.length)
+    .filter(r => r[0] && String(r[1]) === eid && r[2])
+    .map(r => ({
+      n: String(r[2]),
+      s: code(String(r[3])) || 'maybe',
+      m: String(r[5] || ''),
+      t: toDate_(r[6]) ? toDate_(r[6]).toISOString() : '',
+      kn: String(r[8] || ''),
+    }));
+  rows.sort((a, b) => (b.t > a.t ? 1 : b.t < a.t ? -1 : 0));
+  return { ok: true, responses: rows };
+}
+
+// 머리글 줄이 head 와 다르면(예전 시트에 새 열이 빠진 경우) head 로 맞춘다. setup 에서만 부른다.
+function fixHead_(sh, head) {
+  const cur = sh.getRange(1, 1, 1, head.length).getValues()[0];
+  if (head.some((h, i) => cur[i] !== h)) sh.getRange(1, 1, 1, head.length).setValues([head]);
 }
 
 // 주최자 비밀번호 확인. 통과하면 null, 아니면 화면에 보여줄 문구.
@@ -296,7 +391,6 @@ function list_(eid, id) {
     .map(r => ({
       n: String(r[2]),
       s: code(String(r[3])) || 'maybe',
-      p: Number(r[4]) || 0,
       m: String(r[5] || ''),
       mine: !!id && r[0] === id,
     }));
