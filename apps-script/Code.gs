@@ -7,7 +7,9 @@
  *   카카오 로그인 전 응답(카카오 칸이 빈 줄)은 기기 id 로 찾는다.
  *
  * API
- * - GET  ?e=<모임 id>&id=<기기 id> : 모임 정보, 마감 여부, 그 모임의 응답 명단. 내 응답에는 mine:true.
+ * - GET  ?e=<모임 id>&id=<기기 id> : 모임 정보, 마감 여부, 그 모임의 응답 명단. 내 응답(이 기기의 응답)에는 mine:true.
+ * - POST {action:'view', e, id, t} : GET 과 같은데, 로그인 토큰 t 가 맞으면 그 카카오 계정의 응답을 mine 으로 표시한다.
+ *   (한 기기에서 카카오 계정을 바꿔 응답한 경우를 가르기 위해서. 토큰은 주소에 남지 않게 본문으로 보낸다)
  * - POST {action:'kakao', code, redirect, answer?} : 카카오 로그인 코드로 카카오 계정을 확인하고 서명한 로그인 토큰 t 를 준다.
  *   answer({e, id, n, s, m})를 같이 보내면 로그인한 계정으로 바로 저장하고 결과를 saved 에 담는다(왕복 한 번 줄이기).
  * - POST {e, id, t, n, s, m}       : 응답 저장(덮어쓰기). 로그인 토큰 t 가 있어야 한다. 저장 후 GET 과 같은 형태로 돌려준다.
@@ -82,6 +84,12 @@ function doPost(e) {
   } catch (err) {
     return out_({ ok: false, error: '잘못된 요청이에요' });
   }
+  if (body.action === 'view') {
+    const ev = event_(String(body.e || ''));
+    if (!ev) return out_({ ok: false, error: '모임을 찾을 수 없어요. 받은 링크를 다시 확인해 주세요' });
+    const who = verifyToken_(body.t);
+    return out_(view_(ev, String(body.id || ''), who ? who.k : ''));
+  }
   if (body.action === 'kakao') {
     const r = kakaoLogin_(body.code, body.redirect);
     if (r.ok && body.answer && typeof body.answer === 'object') r.saved = saveAnswer_(body.answer, r.who);
@@ -100,7 +108,8 @@ function doPost(e) {
     if (body.action === 'responses') return out_(listResponses_(String(body.e || '')));
     const target = event_(String(body.e || ''));
     if (!target) return out_({ ok: false, error: '모임을 찾을 수 없어요' });
-    const r = editEvent_(target, body.event, String(body.id || ''));
+    const who = verifyToken_(body.t);
+    const r = editEvent_(target, body.event, String(body.id || ''), who ? who.k : '');
     if (r.ok && body.list) r.events = listEvents_();
     return out_(r);
   }
@@ -139,7 +148,7 @@ function saveAnswer_(body, who) {
   } finally {
     lock.releaseLock();
   }
-  return view_(ev, id);
+  return view_(ev, id, who.k);
 }
 
 // 카카오 로그인: 인가 코드를 토큰으로 바꾸고 카카오 계정 번호와 프로필 이름을 확인한 뒤, 서명한 로그인 토큰을 준다.
@@ -265,7 +274,7 @@ function eventRow_(eid, raw) {
 }
 
 // 모임 한 줄을 화면에서 보낸 값으로 바꾼다. id 는 바꾸지 않는다.
-function editEvent_(ev, raw, id) {
+function editEvent_(ev, raw, id, k) {
   const made = eventRow_(ev.id, raw);
   if (made.error) return { ok: false, error: made.error };
   const lock = LockService.getScriptLock();
@@ -279,7 +288,7 @@ function editEvent_(ev, raw, id) {
   } finally {
     lock.releaseLock();
   }
-  return view_(event_(ev.id), /^[A-Za-z0-9-]{16,64}$/.test(id) ? id : '');
+  return view_(event_(ev.id), /^[A-Za-z0-9-]{16,64}$/.test(id) ? id : '', k);
 }
 
 // 새 모임을 만든다. id 는 추측하기 어려운 8자리 무작위 값으로 정한다(링크만 아는 사람이 들어오게).
@@ -349,12 +358,13 @@ function listEvents_() {
     .map(ev => Object.assign(eventJson_(ev), { count: count[ev.id] || { yes: 0, maybe: 0, no: 0 } }));
 }
 
-function view_(ev, id) {
+// k: 로그인한 카카오 계정 번호(없으면 ''). 있으면 그 계정의 응답과, 이 기기의 로그인 전 응답을 mine 으로 표시한다.
+function view_(ev, id, k) {
   return {
     ok: true,
     closed: new Date() > ev.deadline,
     event: eventJson_(ev),
-    list: list_(ev.id, id),
+    list: list_(ev.id, id, k || ''),
   };
 }
 
@@ -407,7 +417,7 @@ function parseEvent_(eid, r) {
   };
 }
 
-function list_(eid, id) {
+function list_(eid, id, k) {
   const code = label => Object.keys(STATUS).find(k => STATUS[k] === label);
   return data_(RESP_SHEET, RESP_HEAD)
     .filter(r => r[0] && String(r[1]) === eid && r[2])
@@ -415,7 +425,7 @@ function list_(eid, id) {
       n: String(r[2]),
       s: code(String(r[3])) || 'maybe',
       m: String(r[5] || ''),
-      mine: !!id && r[0] === id,
+      mine: k ? String(r[7]) === k || (!r[7] && !!id && r[0] === id) : !!id && r[0] === id,
     }));
 }
 
