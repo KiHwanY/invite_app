@@ -45,6 +45,17 @@ input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{
 button:disabled{opacity:.5;cursor:not-allowed}
 .ghost{min-height:40px;padding:0 16px;border-radius:999px;border:2.5px solid var(--plum);background:var(--panel);color:var(--ink);font:500 14px 'Noto Sans KR',sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap}
 .ghost:hover{background:color-mix(in srgb,var(--but) 35%,var(--panel))}
+.find{display:flex;gap:8px;margin-bottom:16px}
+.find input{margin:0}
+.find .ghost{min-height:48px;flex:none}
+.places{margin:-6px 0 16px;border:2px solid var(--plum);border-radius:16px;background:var(--field);overflow:hidden}
+.phead{margin:0;padding:8px 14px;font-size:13px;color:var(--soft);border-bottom:2px solid var(--line)}
+.places ul{list-style:none;margin:0;padding:0;max-height:300px;overflow-y:auto}
+.places li+li{border-top:1px solid var(--line)}
+.places button{display:grid;gap:1px;width:100%;text-align:left;padding:10px 14px;border:0;background:none;color:var(--ink);font:inherit;cursor:pointer}
+.places button:hover,.places button:focus-visible{background:color-mix(in srgb,var(--but) 35%,var(--field))}
+.places b{font-weight:700;font-size:15px}
+.places small{color:var(--soft);font-size:13px;line-height:1.4}
 .mode{display:inline-block;margin-left:8px;padding:1px 10px;border-radius:999px;background:var(--mint);color:var(--plum);font:400 15px Jua,sans-serif;vertical-align:middle}
 .events{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:14px}
 .ev{background:var(--panel);border:2.5px solid var(--plum);border-radius:20px;padding:14px 16px;display:grid;grid-template-columns:74px minmax(0,1fr);gap:14px;box-shadow:4px 4px 0 var(--hard)}
@@ -104,14 +115,19 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <div><label for="eWhen">일시</label><input id="eWhen" type="datetime-local"></div>
           <div><label for="eDl">응답 마감 <span class="hint">비우면 7일 전</span></label><input id="eDl" type="date"></div>
         </div>
-        <div class="row2">
-          <div><label for="ePlace">장소</label><input id="ePlace" maxlength="40" placeholder="예: 성수동 소반"></div>
-          <div><label for="eMax">동반 최대 <span class="hint">0이면 숨김</span></label><input id="eMax" type="number" min="0" max="10" inputmode="numeric" value="2"></div>
+        <label for="ePlace">장소 <span class="hint">가게 이름으로 검색하면 주소와 지도 링크가 채워져요</span></label>
+        <div class="find">
+          <input id="ePlace" maxlength="40" placeholder="예: 성수동 소반" enterkeyhint="search" autocomplete="off">
+          <button type="button" class="ghost" id="findGo">검색</button>
         </div>
-        <label for="eAddr">주소 <span class="hint">(선택)</span></label>
+        <div class="places" id="places" hidden>
+          <p class="phead" id="pHead" role="status"></p>
+          <ul id="pList"></ul>
+        </div>
+        <label for="eAddr">주소 <span class="hint">검색으로 채워지고, 직접 고쳐도 돼요</span></label>
         <input id="eAddr" maxlength="80">
         <label for="eMap">지도 링크 <span class="hint">비우면 장소·주소로 네이버 지도 검색</span></label>
-        <input id="eMap" type="url" maxlength="300" placeholder="https://naver.me/...">
+        <input id="eMap" type="url" maxlength="300" placeholder="https://place.map.kakao.com/...">
         <label for="eNote">안내 문구</label>
         <textarea id="eNote" rows="4" maxlength="500" placeholder="예: 청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요."></textarea>
         <p class="err" id="evErr" role="alert"></p>
@@ -196,7 +212,7 @@ function drawList(){
         <h3>${esc(head)}</h3>
         <p class="meta">${esc(ev.place||'장소 미정')} · ${past?'끝난 모임':closed?'응답 마감됨':md(dl)+'까지 응답'}</p>
         <ul class="cnt">
-          <li style="--c:var(--tom)">갈게요 ${c.yes||0}</li><li style="--c:var(--but)">고민 중 ${c.maybe||0}</li><li style="--c:var(--lil)">못 가요 ${c.no||0}</li><li style="--c:var(--mint)">예상 ${(c.yes||0)+(c.plus||0)}명</li>
+          <li style="--c:var(--tom)">갈게요 ${c.yes||0}</li><li style="--c:var(--but)">고민 중 ${c.maybe||0}</li><li style="--c:var(--lil)">못 가요 ${c.no||0}</li>
         </ul>
         <div class="acts">
           <button type="button" class="ghost" data-act="copy">링크 복사</button>
@@ -219,11 +235,11 @@ $('events').addEventListener('click',e=>{
   else startEdit(ev);
 });
 
-const F=['eHost','eTitle','eWhen','eDl','ePlace','eMax','eAddr','eMap','eNote'];
+const F=['eHost','eTitle','eWhen','eDl','ePlace','eAddr','eMap','eNote'];
 function resetForm(){
   editing=null;
   F.forEach(id=>{$(id).value=''});
-  $('eHost').value=store.get(localStorage,HOST_STORE);$('eMax').value=2;
+  $('eHost').value=store.get(localStorage,HOST_STORE);closePlaces();
   $('fHead').textContent='새 모임 만들기';$('save').textContent='모임 등록하기';
   $('fSub').textContent='등록하면 구글 시트에 한 줄이 생기고, 손님에게 보낼 링크가 목록에 나와요.';
   $('cancel').hidden=true;$('editor').classList.remove('editing');$('evErr').textContent='';
@@ -233,7 +249,7 @@ function startEdit(ev){
   editing=ev;
   const w=new Date(ev.when),dl=new Date(ev.deadline);
   $('eHost').value=ev.host;$('eTitle').value=ev.title;$('eWhen').value=ymdhm(w);$('eDl').value=ymd(dl);
-  $('ePlace').value=ev.place;$('eMax').value=ev.maxPlus;$('eAddr').value=ev.address;$('eMap').value=ev.map;$('eNote').value=ev.note;
+  closePlaces();$('ePlace').value=ev.place;$('eAddr').value=ev.address;$('eMap').value=ev.map;$('eNote').value=ev.note;
   $('fHead').innerHTML='모임 수정<span class="mode">수정 중</span>';$('save').textContent='저장하기';
   $('fSub').textContent='저장하면 시트의 이 모임 줄이 바뀌고, 이미 보낸 링크에도 바로 반영돼요.';
   $('cancel').hidden=false;$('editor').classList.add('editing');$('evErr').textContent='';
@@ -242,6 +258,34 @@ function startEdit(ev){
   $('eTitle').focus({preventScroll:true});
 }
 $('cancel').addEventListener('click',resetForm);
+
+/* 카카오 장소 검색: 키는 Apps Script 에만 있고, 이 화면은 결과만 받는다 */
+let places=[],findSeq=0;
+function closePlaces(){$('places').hidden=true;places=[];findSeq++}
+function findPlace(){
+  const q=$('ePlace').value.trim();
+  if(!q){$('ePlace').focus();return}
+  const seq=++findSeq,b=$('findGo');
+  b.disabled=true;b.textContent='찾는 중…';
+  $('places').hidden=false;$('pHead').textContent=`"${q}" 찾는 중이에요`;$('pList').innerHTML='';
+  call('place',{q})
+    .then(res=>{
+      if(seq!==findSeq)return;
+      places=res.ok?res.places||[]:[];
+      $('pHead').textContent=!res.ok?res.error||'장소를 찾지 못했어요':places.length?'맞는 곳을 골라 주세요':'찾는 곳이 없어요. 이름을 바꿔 보거나 주소를 직접 적어 주세요';
+      $('pList').innerHTML=places.map((p,i)=>`<li><button type="button" data-i="${i}"><b>${esc(p.name)}</b><small>${esc([p.category,p.address].filter(Boolean).join(' · '))}</small></button></li>`).join('');
+    })
+    .catch(e=>{if(seq===findSeq&&e.message!=='auth')$('pHead').textContent='인터넷 연결을 확인해 주세요'})
+    .finally(()=>{b.disabled=false;b.textContent='검색'});
+}
+$('findGo').addEventListener('click',findPlace);
+$('ePlace').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();findPlace()}});
+$('pList').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-i]');if(!b)return;
+  const p=places[Number(b.dataset.i)];if(!p)return;
+  $('ePlace').value=p.name.slice(0,40);$('eAddr').value=p.address.slice(0,80);$('eMap').value=p.map;
+  closePlaces();toast('주소와 지도 링크를 채웠어요');$('eNote').focus();
+});
 
 $('evForm').addEventListener('submit',e=>{
   e.preventDefault();
@@ -253,8 +297,7 @@ $('evForm').addEventListener('submit',e=>{
   const dl=$('eDl').value,map=$('eMap').value.trim();
   if(dl&&dl>ymd(when)){err('응답 마감은 모임 날짜보다 늦을 수 없어요');$('eDl').focus();return}
   if(map&&!/^https:\/\//.test(map)){err('지도 링크는 https:// 로 시작해야 해요');$('eMap').focus();return}
-  const max=$('eMax').value===''?2:Math.max(0,Math.min(10,Math.floor(Number($('eMax').value))||0));
-  const event={host:$('eHost').value.trim(),title,when:when.toISOString(),place:$('ePlace').value.trim(),address:$('eAddr').value.trim(),map,deadline:dl,note:$('eNote').value.trim(),maxPlus:max};
+  const event={host:$('eHost').value.trim(),title,when:when.toISOString(),place:$('ePlace').value.trim(),address:$('eAddr').value.trim(),map,deadline:dl,note:$('eNote').value.trim()};
   err('');
   const b=$('save');b.disabled=true;b.textContent='시트에 저장하는 중…';
   const req=editing?call('edit',{e:editing.id,event}).then(res=>res.ok?reload().then(()=>res):res):call('create',{event});

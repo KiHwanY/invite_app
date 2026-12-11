@@ -9,6 +9,7 @@
  * 실행: npm run dev  (또는 node dev/server.js)
  * 포트 변경: PORT=9000 npm run dev
  * 주최자 수정 비밀번호: 기본 local-edit, 바꾸려면 EDIT_KEY=... npm run dev
+ * 장소 검색: 기본은 가짜 결과. 실제 카카오 검색은 KAKAO_REST_KEY=... npm run dev
  * 초기화: 서버를 끄고 dev/data.json 을 지운 뒤 다시 실행
  */
 process.env.TZ = 'Asia/Seoul'; // Apps Script 프로젝트 시간대와 맞춘다
@@ -17,6 +18,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const vm = require('vm');
+const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const CODE = path.join(ROOT, 'apps-script', 'Code.gs');
@@ -26,6 +28,28 @@ const MAX_BODY = 16 * 1024;
 // 로컬 전용 주최자 비밀번호 (Apps Script 의 스크립트 속성 EDIT_KEY 대신). 실제 비밀번호는 여기 쓰지 않는다.
 const EDIT_KEY = process.env.EDIT_KEY || 'local-edit';
 const cache = new Map(); // CacheService 흉내 (서버가 켜져 있는 동안만)
+const KAKAO_REST_KEY = process.env.KAKAO_REST_KEY || '';
+
+// UrlFetchApp 흉내. 카카오 키가 있으면 curl 로 실제 요청하고, 없으면 검색어로 가짜 장소 2개를 만든다.
+function urlFetch(url, opt) {
+  const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => body });
+  if (!KAKAO_REST_KEY) {
+    const q = new URL(url).searchParams.get('query') || '';
+    const docs = [1, 2].map(i => ({
+      place_name: `${q} ${i}호점`,
+      road_address_name: `서울 성동구 연무장길 ${i}0`,
+      address_name: `서울 성동구 성수동 ${i}`,
+      category_name: '음식점 > 한식',
+      place_url: `http://place.map.kakao.com/10000${i}`,
+    }));
+    return reply(200, JSON.stringify({ documents: docs }));
+  }
+  const args = ['-s', '-w', '\n%{http_code}', url];
+  Object.entries((opt && opt.headers) || {}).forEach(([k, v]) => args.unshift('-H', `${k}: ${v}`));
+  const out = execFileSync('curl', args, { encoding: 'utf8' });
+  const i = out.lastIndexOf('\n');
+  return reply(Number(out.slice(i + 1)), out.slice(0, i));
+}
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -85,7 +109,8 @@ function run(fn) {
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ content: s, setMimeType() { return this; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'EDIT_KEY' ? EDIT_KEY : null) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'EDIT_KEY' ? EDIT_KEY : k === 'KAKAO_REST_KEY' ? KAKAO_REST_KEY || 'local-fake' : null) }) },
+    UrlFetchApp: { fetch: urlFetch },
     CacheService: {
       getScriptCache: () => ({
         get: k => { const c = cache.get(k); return c && c.until > Date.now() ? c.v : null; },
