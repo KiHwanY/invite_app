@@ -74,6 +74,10 @@ label{display:block;font-weight:700;margin:0 0 6px;font-size:15px}
 input,textarea{width:100%;font:16px 'Noto Sans KR',sans-serif;color:var(--ink);background:var(--field);border:2px solid var(--line);border-radius:14px;padding:11px 14px;margin-bottom:16px;resize:vertical}
 input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--tom);outline-offset:2px}
 .err{color:var(--tom);font-weight:700;min-height:1.4em;margin:-6px 0 8px;font-size:15px}
+.who{font-size:13px;color:var(--soft);margin:-6px 0 14px;line-height:1.5}
+.who b{color:var(--ink)}
+.who button{appearance:none;border:0;background:none;padding:0;margin-left:4px;color:var(--ink);font:500 13px 'Noto Sans KR',sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.who[hidden]{display:none}
 .go{width:100%;min-height:56px;border:3px solid var(--plum);border-radius:999px;background:var(--tom);color:#fff;font:400 22px Jua,sans-serif;cursor:pointer;box-shadow:4px 4px 0 var(--hard);transition:transform .1s,box-shadow .1s}
 .go:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--hard)}
 button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
@@ -222,6 +226,7 @@ body.noscroll{overflow:hidden}
         <label for="msg">한마디 <span class="optl">(선택)</span></label>
         <textarea id="msg" rows="2" maxlength="80" placeholder="축하 한마디, 못 먹는 음식 등"></textarea>
         <p class="err" id="err" role="alert"></p>
+        <p class="who" id="who" hidden></p>
         <button class="go" id="go" type="submit">응답 보내기</button>
       </form>
       <div class="done" id="done" hidden>
@@ -286,7 +291,11 @@ body.noscroll{overflow:hidden}
 /* API 주소는 <head>의 window.INVITE_API 에서 설정한다 */
 const API=String(window.INVITE_API||'');
 const LIVE=!!API;
-const EID=new URLSearchParams(location.search).get('e')||'';
+const QS=new URLSearchParams(location.search);
+/* 카카오 로그인에서 돌아오면 주소가 /?code=…&state=<확인값>.<모임 id> 라서 모임 id 를 state 에서 꺼내고 주소를 원래대로 돌린다 */
+const OAUTH=QS.has('state')&&(QS.has('code')||QS.has('error'))?{code:QS.get('code')||'',error:QS.get('error')||'',state:QS.get('state')||''}:null;
+const EID=QS.get('e')||(OAUTH?OAUTH.state.split('.').slice(1).join('.'):'');
+if(OAUTH){try{history.replaceState(null,'',location.pathname+'?e='+encodeURIComponent(EID))}catch(e){}}
 /* 데모 모드에서 쓰는 예시 모임. 실제 모임 정보는 시트의 '모임' 탭에 적는다. */
 const DEMO={host:'민준 & 서연',title:'우리 결혼해요!\n청첩장 모임',when:new Date(2026,11,26,18,30),place:'성수동 소반',address:'서울 성동구 연무장길 00, 2층',map:'',deadline:new Date(2026,11,19,23,59,59),note:'청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요. 맛있는 거 먹으면서 그동안 못 한 얘기 나눠요. 식당 예약 때문에 모임 일주일 전인 19일까지 참석 여부만 알려주세요.'};
 let EV=DEMO;
@@ -462,25 +471,29 @@ $('f').addEventListener('submit',e=>{
   if(!pick){err('참석 여부를 먼저 골라주세요');return}
   if(!n){err('이름을 알려주세요');$('nm').focus();return}
   err('');
-  const ans={n,s:pick,m:$('msg').value.trim()};
+  send({n,s:pick,m:$('msg').value.trim()});
+});
+function send(ans,retried){
   const r=$('go').getBoundingClientRect();
   const finish=()=>{
     burst(ans.s,r.left+r.width/2,r.top+r.height/2);showDone(true);render();
     if(stage!=='done'){setStage('done');setTimeout(()=>$('guestPanel').scrollIntoView({behavior:smooth(),block:'nearest'}),450)}
   };
   if(!LIVE){me={...ans,t:Date.now()};save();finish();return}
+  if(!login){goLogin(ans);return}
   const go=$('go');go.disabled=true;go.textContent='보내는 중…';
   /* text/plain 본문이라 CORS 사전 요청 없이 Apps Script로 바로 간다 */
-  fetch(API,{method:'POST',body:JSON.stringify({e:EID,id:myId,...ans})})
+  fetch(API,{method:'POST',body:JSON.stringify({e:EID,id:myId,t:login.t,...ans})})
     .then(x=>x.json())
     .then(res=>{
+      if(!res.ok&&res.login){setLogin(null);if(!retried)goLogin(ans);else err(res.error);return} /* 로그인이 만료됐으면 한 번만 다시 로그인하고 이어서 보낸다 */
       if(!res.ok){if(res.closed)lockForm();err(res.error||'저장하지 못했어요. 다시 시도해 주세요');return}
       const ev=parseEvent(res.event);if(ev)applyEvent(ev);
       state='ok';take(res);finish();
     })
     .catch(()=>err('인터넷 연결을 확인하고 다시 보내 주세요'))
-    .finally(()=>{go.disabled=closed;go.textContent='응답 보내기'});
-});
+    .finally(()=>{go.disabled=closed;showLogin()});
+}
 $('edit').addEventListener('click',()=>{
   $('nm').value=me.n;$('msg').value=me.m||'';pick=me.s;
   showDone(false);render();$('nm').focus();
@@ -568,6 +581,68 @@ function drawMap(){
     fit=()=>{map.relayout();map.setCenter(pos)};
     requestAnimationFrame(()=>requestAnimationFrame(fit));setTimeout(fit,700);
   }).catch(()=>{$('mapBox').hidden=true;mapFor=''});
+}
+
+/* ---------- 카카오 로그인 ----------
+   응답하려면 카카오 로그인이 필요하다. 카카오 이름은 주최자만 보고, 명단에는 손님이 적은 이름만 나간다.
+   응답 보내기 → (로그인 전이면) 적은 답을 sessionStorage 에 두고 카카오 로그인 → 돌아오면 Apps Script 가
+   카카오 계정을 확인해 로그인 토큰을 주고, 적어 둔 답을 그대로 이어서 보낸다. */
+const LOGIN_STORE='rsvp-kakao-v1',DRAFT_STORE='rsvp-draft-v1',STATE_STORE='rsvp-state-v1';
+const keep={
+  get:(k,st)=>{try{return JSON.parse((st||localStorage).getItem(k))}catch(e){return null}},
+  set:(k,v,st)=>{try{v==null?(st||localStorage).removeItem(k):(st||localStorage).setItem(k,JSON.stringify(v))}catch(e){}}
+};
+let login=keep.get(LOGIN_STORE);
+if(!login||!login.t||!(login.x>Date.now()))login=null;
+let switchAccount=false,kakaoSdk=null;
+function setLogin(v){login=v;keep.set(LOGIN_STORE,v);showLogin()}
+function showLogin(){
+  if(!LIVE)return;
+  const w=$('who');w.hidden=false;
+  if(login){
+    w.innerHTML='카카오 <b></b> 계정으로 응답해요. 카카오 이름은 주최자만 봐요.<button type="button" id="swap">다른 계정</button>';
+    w.querySelector('b').textContent=login.n;
+    $('swap').addEventListener('click',()=>{switchAccount=true;setLogin(null)});
+  }else w.textContent='보내기를 누르면 카카오 로그인으로 넘어가요. 카카오 이름은 주최자만 보고, 명단에는 위에 적은 이름만 보여요.';
+  if(!$('go').disabled)$('go').textContent=login?'응답 보내기':'카카오 로그인하고 보내기';
+}
+function loadKakao(){
+  if(!kakaoSdk)kakaoSdk=new Promise((ok,no)=>{
+    const sc=document.createElement('script');
+    sc.src='https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js';
+    sc.onload=()=>{try{if(!Kakao.isInitialized())Kakao.init(KJS);ok()}catch(e){no(e)}};
+    sc.onerror=()=>no(new Error('sdk'));
+    document.head.appendChild(sc);
+  });
+  return kakaoSdk;
+}
+function goLogin(ans){
+  if(!KJS&&!window.DEV_FAKE_KAKAO){err('카카오 로그인이 아직 준비되지 않았어요. 주최자에게 알려 주세요');return}
+  const nonce=newId().replace(/-/g,'').slice(0,20),st=nonce+'.'+EID;
+  keep.set(STATE_STORE,nonce,sessionStorage);keep.set(DRAFT_STORE,{e:EID,...ans},sessionStorage);
+  const go=$('go');go.disabled=true;go.textContent='카카오 로그인으로 가는 중…';
+  if(window.DEV_FAKE_KAKAO){location.href='/?code=dev-1&state='+encodeURIComponent(st);return} /* 로컬 개발 서버 전용 */
+  loadKakao()
+    .then(()=>Kakao.Auth.authorize({redirectUri:location.origin+'/',state:st,...(switchAccount?{prompt:'login'}:{})}))
+    .catch(()=>{go.disabled=false;showLogin();err('카카오 로그인을 열지 못했어요. 잠시 뒤 다시 눌러 주세요')});
+}
+/* 카카오에서 돌아왔을 때: 로그인을 마치고, 적어 두었던 답을 돌려준다 */
+function finishLogin(){
+  const want=keep.get(STATE_STORE,sessionStorage),draft=keep.get(DRAFT_STORE,sessionStorage);
+  keep.set(STATE_STORE,null,sessionStorage);keep.set(DRAFT_STORE,null,sessionStorage);
+  const mine=draft&&draft.e===EID?draft:null;
+  const fill=()=>{if(mine){$('nm').value=mine.n;$('msg').value=mine.m||'';pick=mine.s}};
+  const done=(send,msg)=>{fill();return {draft:send?mine:null,msg}};
+  if(OAUTH.error)return Promise.resolve(done(false,'카카오 로그인을 취소했어요. 응답하려면 로그인이 필요해요'));
+  if(!want||want!==OAUTH.state.split('.')[0])return Promise.resolve(done(false,'로그인을 확인하지 못했어요. 보내기를 다시 눌러 주세요'));
+  return fetch(API,{method:'POST',body:JSON.stringify({action:'kakao',code:OAUTH.code,redirect:location.origin+'/'})})
+    .then(x=>x.json())
+    .then(res=>{
+      if(!res.ok)return done(false,res.error||'카카오 로그인을 마치지 못했어요');
+      setLogin({t:res.token,n:res.name,x:Date.now()+179*864e5});
+      return done(true,'');
+    })
+    .catch(()=>done(false,'인터넷 연결을 확인하고 보내기를 다시 눌러 주세요'));
 }
 
 function lockForm(){
@@ -668,12 +743,12 @@ $('edForm').addEventListener('submit',e=>{
     .finally(()=>{b.disabled=false;b.textContent='저장하기'});
 });
 if(LIVE){
-  $('fine').textContent='응답은 주최자의 구글 시트에 저장되고, 이 링크를 받은 사람에게 명단과 한마디가 보여요.';
-  render();
+  $('fine').textContent='응답은 주최자의 구글 시트에 저장돼요. 카카오 이름은 주최자만 보고, 이 링크를 받은 사람에게는 적은 이름과 한마디만 보여요.';
+  showLogin();render();
+  const back=OAUTH?finishLogin():null; /* 카카오에서 돌아온 경우 로그인 마무리를 모임 정보와 함께 진행 */
   if(!EID)lost('모임 링크가 올바르지 않아요. 받은 링크를 그대로 열어 주세요.');
-  else fetch(API+'?e='+encodeURIComponent(EID)+'&id='+encodeURIComponent(myId))
-    .then(x=>x.json())
-    .then(res=>{
+  else Promise.all([fetch(API+'?e='+encodeURIComponent(EID)+'&id='+encodeURIComponent(myId)).then(x=>x.json()),back])
+    .then(([res,b])=>{
       const ev=res.ok&&parseEvent(res.event);
       if(!ev){lost(res.error||'모임 정보를 읽지 못했어요.');return}
       applyEvent(ev);state='ok';take(res);
@@ -681,6 +756,12 @@ if(LIVE){
       if(me){showDone(true);if(stage==='open')setStage('done')}
       render();
       document.documentElement.classList.remove('wait');
+      if(b){ /* 로그인하고 돌아왔으면 카드를 건너뛰고 폼으로, 적어 둔 답이 있으면 이어서 보낸다 */
+        if(me)showDone(false);
+        setStage('open');render();
+        if(b.msg){err(b.msg);requestAnimationFrame(()=>$('rsvp').scrollIntoView({behavior:smooth(),block:'start'}))}
+        else if(b.draft&&!closed)send({n:b.draft.n,s:b.draft.s,m:b.draft.m||''},true); /* 방금 로그인했으니 또 로그인으로 보내지 않는다 */
+      }
     })
     .catch(()=>lost('초대장을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'));
 }else{
