@@ -1,12 +1,25 @@
 # Netlify 배포 설정
 # 저장소 전체(apps-script/, dev/, WORK_LOG.md 등)가 공개되지 않도록
-# index.html 하나만 public/ 에 복사해서 그 폴더만 배포한다.
+# 초대장(index.html)과 주최자 페이지(admin.html)만 public/ 에 복사해서 그 폴더만 배포한다.
 [build]
-  command = "rm -rf public && mkdir public && cp index.html public/"
+  command = "rm -rf public && mkdir public && cp index.html admin.html public/"
   publish = "public"
+
+# 주최자 페이지는 /admin 으로 연다
+[[redirects]]
+  from = "/admin"
+  to = "/admin.html"
+  status = 200
 
 [[headers]]
   for = "/*"
   [headers.values]
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+
+# 주최자 페이지는 검색에 나오지 않게 하고, 다른 사이트에 끼워 넣지 못하게 한다
+[[headers]]
+  for = "/admin*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    X-Frame-Options = "DENY"

@@ -8,7 +8,10 @@
  * API
  * - GET  ?e=<모임 id>&id=<기기 id> : 모임 정보, 마감 여부, 그 모임의 응답 명단. 내 응답에는 mine:true.
  * - POST {e, id, n, s, p, m}       : 응답 저장(덮어쓰기). 저장 후 GET 과 같은 형태로 돌려준다.
- * - POST {action:'unlock', e, key}  : 주최자 비밀번호 확인.
+ * 주최자 전용 (비밀번호 key 필요, 주최자 페이지 /admin 과 초대장의 배지 5번 탭 수정 화면에서 쓴다)
+ * - POST {action:'unlock', key}                  : 비밀번호 확인.
+ * - POST {action:'list', key}                    : 모든 모임과 응답 수(갈게요·고민 중·못 가요·동반).
+ * - POST {action:'create', key, event:{...}}     : 새 모임. id 는 8자리 무작위로 정하고, 갱신된 목록을 돌려준다.
  * - POST {action:'edit', e, key, id, event:{...}} : 모임 정보 수정. 저장 후 GET 과 같은 형태로 돌려준다.
  * - 기기 id 와 다른 모임의 정보는 절대 내보내지 않는다.
  *
@@ -25,6 +28,8 @@ const RESP_HEAD = ['기기 id', '모임 id', '이름', '상태', '동반', '한�
 const STATUS = { yes: '갈게요', maybe: '고민 중', no: '못 가요' };
 const DEFAULT_MAX_PLUS = 3;
 const DEADLINE_DAYS_BEFORE = 7; // '응답 마감'을 비워두면 모임 7일 전 밤 11:59 까지
+const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit'];
+const ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // 헷갈리는 l, o, 0, 1 은 뺀다
 
 function setup() {
   const ev = sheet_(EVENT_SHEET, EVENT_HEAD);
@@ -59,14 +64,20 @@ function doPost(e) {
   } catch (err) {
     return out_({ ok: false, error: '잘못된 요청이에요' });
   }
-  const ev = event_(String(body.e || ''));
-  if (!ev) return out_({ ok: false, error: '모임을 찾을 수 없어요. 받은 링크를 다시 확인해 주세요' });
-  if (body.action === 'unlock' || body.action === 'edit') {
+  // 주최자 전용 요청: 비밀번호가 맞을 때만 처리한다.
+  if (ADMIN_ACTIONS.indexOf(body.action) >= 0) {
     const denied = checkKey_(body.key);
     if (denied) return out_({ ok: false, auth: false, error: denied });
     if (body.action === 'unlock') return out_({ ok: true });
-    return out_(editEvent_(ev, body.event, String(body.id || '')));
+    if (body.action === 'list') return out_({ ok: true, events: listEvents_() });
+    if (body.action === 'create') return out_(createEvent_(body.event));
+    const target = event_(String(body.e || ''));
+    if (!target) return out_({ ok: false, error: '모임을 찾을 수 없어요' });
+    return out_(editEvent_(target, body.event, String(body.id || '')));
   }
+
+  const ev = event_(String(body.e || ''));
+  if (!ev) return out_({ ok: false, error: '모임을 찾을 수 없어요. 받은 링크를 다시 확인해 주세요' });
   if (new Date() > ev.deadline) return out_({ ok: false, closed: true, error: '응답이 마감됐어요' });
 
   const id = String(body.id || '');
@@ -107,21 +118,22 @@ function checkKey_(key) {
   return '비밀번호가 맞지 않아요';
 }
 
-// 모임 한 줄을 화면에서 보낸 값으로 바꾼다. id 는 바꾸지 않는다.
-function editEvent_(ev, raw, id) {
+// 화면에서 보낸 모임 값을 검사해서 '모임' 탭 한 줄로 만든다. 문제가 있으면 { error } 를 돌려준다.
+function eventRow_(eid, raw) {
   raw = raw && typeof raw === 'object' ? raw : {};
+  if (!clean_(raw.title, 60)) return { error: '제목을 적어 주세요' };
   const when = new Date(String(raw.when || ''));
-  if (isNaN(when.getTime())) return { ok: false, error: '일시를 확인해 주세요' };
+  if (isNaN(when.getTime())) return { error: '일시를 확인해 주세요' };
   let deadline = '';
   const dl = String(raw.deadline || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (dl) deadline = new Date(Number(dl[1]), Number(dl[2]) - 1, Number(dl[3]));
-  else if (raw.deadline) return { ok: false, error: '응답 마감 날짜를 확인해 주세요' };
-  if (deadline && deadline > when) return { ok: false, error: '응답 마감은 모임 날짜보다 늦을 수 없어요' };
+  else if (raw.deadline) return { error: '응답 마감 날짜를 확인해 주세요' };
+  if (deadline && deadline > when) return { error: '응답 마감은 모임 날짜보다 늦을 수 없어요' };
   const map = String(raw.map || '').trim();
-  if (map && !/^https:\/\//.test(map)) return { ok: false, error: '지도 링크는 https:// 로 시작해야 해요' };
+  if (map && !/^https:\/\//.test(map)) return { error: '지도 링크는 https:// 로 시작해야 해요' };
   const max = Math.floor(Number(raw.maxPlus));
-  const row = [
-    ev.id,
+  return { row: [
+    eid,
     clean_(raw.host, 30),
     cleanText_(raw.title, 60),
     when,
@@ -131,45 +143,97 @@ function editEvent_(ev, raw, id) {
     deadline,
     cleanText_(raw.note, 500),
     isNaN(max) ? DEFAULT_MAX_PLUS : Math.max(0, Math.min(10, max)),
-  ];
+  ] };
+}
 
+// 모임 한 줄을 화면에서 보낸 값으로 바꾼다. id 는 바꾸지 않는다.
+function editEvent_(ev, raw, id) {
+  const made = eventRow_(ev.id, raw);
+  if (made.error) return { ok: false, error: made.error };
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
     const sh = sheet_(EVENT_SHEET, EVENT_HEAD);
     const idx = rows_(sh, EVENT_HEAD.length).findIndex(r => String(r[0]).trim() === ev.id);
     if (idx < 0) return { ok: false, error: '모임을 찾을 수 없어요' };
-    sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
+    sh.getRange(idx + 2, 1, 1, made.row.length).setValues([made.row]);
   } finally {
     lock.releaseLock();
   }
   return view_(event_(ev.id), /^[A-Za-z0-9-]{16,64}$/.test(id) ? id : '');
 }
 
+// 새 모임을 만든다. id 는 추측하기 어려운 8자리 무작위 값으로 정한다(링크만 아는 사람이 들어오게).
+function createEvent_(raw) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = sheet_(EVENT_SHEET, EVENT_HEAD);
+    const taken = rows_(sh, 1).map(r => String(r[0]).trim());
+    let eid;
+    do {
+      eid = Array.from({ length: 8 }, () => ID_CHARS.charAt(Math.floor(Math.random() * ID_CHARS.length))).join('');
+    } while (taken.indexOf(eid) >= 0);
+    const made = eventRow_(eid, raw);
+    if (made.error) return { ok: false, error: made.error };
+    sh.appendRow(made.row);
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true, events: listEvents_() };
+}
+
+// 주최자 페이지용 모임 목록: 모임 정보와 응답 수. 손님 이름·기기 id 는 넣지 않는다.
+function listEvents_() {
+  const count = {};
+  rows_(sheet_(RESP_SHEET, RESP_HEAD), RESP_HEAD.length).forEach(r => {
+    const eid = String(r[1]);
+    if (!r[0] || !r[2]) return;
+    const c = count[eid] || (count[eid] = { yes: 0, maybe: 0, no: 0, plus: 0 });
+    const s = Object.keys(STATUS).find(k => STATUS[k] === String(r[3])) || 'maybe';
+    c[s]++;
+    if (s === 'yes') c.plus += Number(r[4]) || 0;
+  });
+  return rows_(sheet_(EVENT_SHEET, EVENT_HEAD), EVENT_HEAD.length)
+    .map(r => parseEvent_(String(r[0]).trim(), r))
+    .filter(Boolean)
+    .sort((a, b) => a.when - b.when)
+    .map(ev => Object.assign(eventJson_(ev), { count: count[ev.id] || { yes: 0, maybe: 0, no: 0, plus: 0 } }));
+}
+
 function view_(ev, id) {
   return {
     ok: true,
     closed: new Date() > ev.deadline,
-    event: {
-      id: ev.id,
-      host: ev.host,
-      title: ev.title,
-      when: ev.when.toISOString(),
-      place: ev.place,
-      address: ev.address,
-      map: ev.map,
-      deadline: ev.deadline.toISOString(),
-      note: ev.note,
-      maxPlus: ev.maxPlus,
-    },
+    event: eventJson_(ev),
     list: list_(ev.id, id),
+  };
+}
+
+function eventJson_(ev) {
+  return {
+    id: ev.id,
+    host: ev.host,
+    title: ev.title,
+    when: ev.when.toISOString(),
+    place: ev.place,
+    address: ev.address,
+    map: ev.map,
+    deadline: ev.deadline.toISOString(),
+    note: ev.note,
+    maxPlus: ev.maxPlus,
   };
 }
 
 function event_(eid) {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(eid)) return null;
   const r = rows_(sheet_(EVENT_SHEET, EVENT_HEAD), EVENT_HEAD.length).find(r => String(r[0]).trim() === eid);
-  if (!r) return null;
+  return r ? parseEvent_(eid, r) : null;
+}
+
+// '모임' 탭 한 줄을 모임 객체로 바꾼다. id 나 일시가 이상하면 null.
+function parseEvent_(eid, r) {
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(eid)) return null;
   const when = toDate_(r[3]);
   if (!when) return null;
 

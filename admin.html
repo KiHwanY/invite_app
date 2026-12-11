@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>주최자 페이지</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<script>
+/* 설정: index.html 과 같은 구글 Apps Script 웹 앱 URL(…/exec). 바꿀 때는 두 파일을 같이 바꾼다. */
+window.INVITE_API='https://script.google.com/macros/s/AKfycbx7PskyBRgepT5ZzvsdRcYYukIY3lb9JiGqvHCy-VrhFp91JXl1BsgifGOWfewV0mzRRg/exec';
+</script>
+<style>
+/* 주최자 페이지: 초대장(index.html)과 같은 색과 글꼴. 비밀번호 확인 → 모임 만들기·고치기 + 내 모임 목록 */
+:root{color-scheme:light dark;--bg:light-dark(#ffe4ea,#1d0b15);--ink:light-dark(#2b0f1c,#fbe9ef);--soft:light-dark(#7d4b5e,#c9a3b3);--panel:light-dark(#ffffff,#2b1421);--field:light-dark(#fff7f9,#22101a);--line:light-dark(#f2c4d0,#4d2739);--hard:light-dark(#2b0f1c,#000000);--tom:#ff5442;--but:#ffd447;--lil:#b8a4ff;--mint:#3ccf9e;--plum:#2b0f1c}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 'Noto Sans KR',system-ui,sans-serif;overflow-x:clip}
+.bg{position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(70vmax 60vmax at -10% -10%,color-mix(in srgb,var(--tom) 30%,transparent),transparent 60%),radial-gradient(60vmax 50vmax at 110% 40%,color-mix(in srgb,var(--but) 32%,transparent),transparent 60%)}
+.top{max-width:1120px;margin:0 auto;padding:18px max(4vw,16px) 0;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;font:400 20px Jua,sans-serif}
+.brand i{font-style:normal;background:var(--but);border:2.5px solid var(--plum);color:var(--plum);border-radius:999px;padding:2px 12px;font-size:16px;transform:rotate(-5deg)}
+.wrap{max-width:1120px;margin:0 auto;padding:clamp(18px,3vw,32px) max(4vw,16px) 48px}
+h1{font:400 clamp(32px,5vw,44px)/1.1 Jua,sans-serif;margin:0 0 8px}
+h2{font:400 24px/1.2 Jua,sans-serif;margin:0}
+.sub{color:var(--soft);margin:6px 0 18px;font-size:15px}
+.panel{background:var(--panel);border:2.5px solid var(--plum);border-radius:24px;padding:clamp(18px,3vw,26px);box-shadow:6px 6px 0 var(--hard)}
+.gate{max-width:440px;margin:clamp(20px,8vh,80px) auto 0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,36px);align-items:start}
+.grid>.panel{position:sticky;top:20px}
+.ghead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+label{display:block;font-weight:700;margin:0 0 6px;font-size:15px}
+.hint{font-weight:400;color:var(--soft);font-size:13px}
+input,textarea{width:100%;font:16px 'Noto Sans KR',sans-serif;color:var(--ink);background:var(--field);border:2px solid var(--line);border-radius:14px;padding:11px 14px;margin-bottom:16px;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--tom);outline-offset:2px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.err{color:var(--tom);font-weight:700;min-height:1.4em;margin:-6px 0 8px;font-size:15px}
+.go{width:100%;min-height:56px;border:3px solid var(--plum);border-radius:999px;background:var(--tom);color:#fff;font:400 22px Jua,sans-serif;cursor:pointer;box-shadow:4px 4px 0 var(--hard);transition:transform .1s,box-shadow .1s}
+.go:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--hard)}
+.editing .go{background:var(--mint);color:var(--plum)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.ghost{min-height:40px;padding:0 16px;border-radius:999px;border:2.5px solid var(--plum);background:var(--panel);color:var(--ink);font:500 14px 'Noto Sans KR',sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap}
+.ghost:hover{background:color-mix(in srgb,var(--but) 35%,var(--panel))}
+.mode{display:inline-block;margin-left:8px;padding:1px 10px;border-radius:999px;background:var(--mint);color:var(--plum);font:400 15px Jua,sans-serif;vertical-align:middle}
+.events{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:14px}
+.ev{background:var(--panel);border:2.5px solid var(--plum);border-radius:20px;padding:14px 16px;display:grid;grid-template-columns:74px minmax(0,1fr);gap:14px;box-shadow:4px 4px 0 var(--hard)}
+.ev.new{animation:flash 1.6s ease-out}
+.ev.cur{outline:3px solid var(--mint);outline-offset:3px}
+.ev.past{opacity:.6}
+.edate{background:var(--tom);color:#fff;border:2.5px solid var(--plum);border-radius:16px;display:grid;place-items:center;align-content:center;text-align:center;padding:8px 4px;align-self:start}
+.edate b{font:400 24px/1 Jua,sans-serif}
+.edate small{font-size:12px;margin-top:4px;line-height:1.2}
+.ev h3{font:400 19px/1.3 Jua,sans-serif;margin:0 0 2px}
+.meta{color:var(--soft);font-size:14px;margin:0 0 6px}
+.cnt{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;padding:0;list-style:none}
+.cnt li{font-size:13px;font-weight:700;padding:1px 10px;border-radius:999px;border:2px solid var(--plum);background:color-mix(in srgb,var(--c) 40%,var(--panel))}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.empty{color:var(--soft);text-align:center;padding:28px 0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;width:max-content;max-width:calc(100% - 32px)}
+.toast.on{transform:translate(-50%,0)}
+[hidden]{display:none!important}
+@keyframes flash{0%{background:color-mix(in srgb,var(--but) 70%,var(--panel));transform:scale(1.02)}100%{background:var(--panel);transform:none}}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}.grid>.panel{position:static}}
+@media(max-width:600px){.row2{grid-template-columns:minmax(0,1fr)}.ev{grid-template-columns:60px minmax(0,1fr);gap:12px}.edate b{font-size:20px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<header class="top">
+  <div class="brand">청첩장 모임 <i>주최자</i></div>
+  <button type="button" class="ghost" id="out" hidden>나가기</button>
+</header>
+
+<main class="wrap">
+  <section class="panel gate" id="gate">
+    <h1>주최자 페이지</h1>
+    <p class="sub">비밀번호를 넣으면 모임을 만들고 고칠 수 있어요.</p>
+    <form id="keyForm" novalidate>
+      <label for="pw">주최자 비밀번호</label>
+      <input id="pw" type="password" autocomplete="current-password">
+      <p class="err" id="keyErr" role="alert"></p>
+      <button class="go" id="keyGo" type="submit">들어가기</button>
+    </form>
+  </section>
+
+  <div class="grid" id="app" hidden>
+    <section class="panel" id="editor">
+      <div class="ghead">
+        <h2 id="fHead">새 모임 만들기</h2>
+        <button type="button" class="ghost" id="cancel" hidden>수정 그만하기</button>
+      </div>
+      <p class="sub" id="fSub">등록하면 구글 시트에 한 줄이 생기고, 손님에게 보낼 링크가 목록에 나와요.</p>
+      <form id="evForm" novalidate>
+        <label for="eHost">주최자 <span class="hint">& 로 나누면 두 사람 아바타</span></label>
+        <input id="eHost" maxlength="30" placeholder="예: 민준 & 서연">
+        <label for="eTitle">제목 <span class="hint">줄바꿈 그대로 보여요</span></label>
+        <textarea id="eTitle" rows="2" maxlength="60" placeholder="예: 서연 회사 동기 모임"></textarea>
+        <div class="row2">
+          <div><label for="eWhen">일시</label><input id="eWhen" type="datetime-local"></div>
+          <div><label for="eDl">응답 마감 <span class="hint">비우면 7일 전</span></label><input id="eDl" type="date"></div>
+        </div>
+        <div class="row2">
+          <div><label for="ePlace">장소</label><input id="ePlace" maxlength="40" placeholder="예: 성수동 소반"></div>
+          <div><label for="eMax">동반 최대 <span class="hint">0이면 숨김</span></label><input id="eMax" type="number" min="0" max="10" inputmode="numeric" value="2"></div>
+        </div>
+        <label for="eAddr">주소 <span class="hint">(선택)</span></label>
+        <input id="eAddr" maxlength="80">
+        <label for="eMap">지도 링크 <span class="hint">비우면 장소·주소로 네이버 지도 검색</span></label>
+        <input id="eMap" type="url" maxlength="300" placeholder="https://naver.me/...">
+        <label for="eNote">안내 문구</label>
+        <textarea id="eNote" rows="4" maxlength="500" placeholder="예: 청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요."></textarea>
+        <p class="err" id="evErr" role="alert"></p>
+        <button class="go" id="save" type="submit">모임 등록하기</button>
+      </form>
+    </section>
+
+    <section>
+      <div class="ghead"><h2>내 모임</h2><button type="button" class="ghost" id="reload">새로고침</button></div>
+      <ul class="events" id="events"><li class="empty">불러오는 중이에요</li></ul>
+    </section>
+  </div>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const API=String(window.INVITE_API||'');
+const KEY_STORE='invite-admin-key',HOST_STORE='invite-admin-host';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const WD=['일','월','화','수','목','금','토'];
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const ymdhm=d=>`${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const clock=d=>{const h=d.getHours(),m=d.getMinutes();return `${h<12?'오전':'오후'} ${h%12||12}${m?':'+pad(m):'시'}`};
+const md=d=>`${d.getMonth()+1}월 ${d.getDate()}일`;
+const store={get:(s,k)=>{try{return s.getItem(k)||''}catch(e){return ''}},set:(s,k,v)=>{try{v?s.setItem(k,v):s.removeItem(k)}catch(e){}}};
+
+let key='',events=[],editing=null,fresh='';
+let tt=0;
+const toast=t=>{const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),2400)};
+
+/* 주최자 요청. 비밀번호가 틀리면(auth:false) 첫 화면으로 돌아간다 */
+function call(action,extra){
+  return fetch(API,{method:'POST',body:JSON.stringify({action,key,...extra})})
+    .then(x=>x.json())
+    .then(res=>{if(res.auth===false){logout(res.error);throw new Error('auth')}return res});
+}
+
+function logout(msg){
+  key='';store.set(sessionStorage,KEY_STORE,'');
+  $('app').hidden=true;$('out').hidden=true;$('gate').hidden=false;
+  $('keyErr').textContent=msg||'';$('pw').value='';$('pw').focus();
+}
+function enter(res){
+  $('gate').hidden=true;$('app').hidden=false;$('out').hidden=false;
+  events=res.events||[];drawList();resetForm();
+}
+
+$('keyForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  if(!API){$('keyErr').textContent='구글 시트가 연결되지 않았어요. INVITE_API 를 확인해 주세요';return}
+  const pw=$('pw').value;
+  if(!pw){$('keyErr').textContent='비밀번호를 넣어 주세요';return}
+  key=pw;
+  const b=$('keyGo');b.disabled=true;b.textContent='확인 중…';
+  call('list',{})
+    .then(res=>{if(!res.ok){$('keyErr').textContent=res.error||'확인하지 못했어요';return}store.set(sessionStorage,KEY_STORE,key);enter(res)})
+    .catch(e=>{if(e.message!=='auth')$('keyErr').textContent='인터넷 연결을 확인하고 다시 시도해 주세요'})
+    .finally(()=>{b.disabled=false;b.textContent='들어가기'});
+});
+$('out').addEventListener('click',()=>logout(''));
+
+function reload(){
+  return call('list',{}).then(res=>{if(res.ok){events=res.events||[];drawList()}else toast(res.error||'목록을 불러오지 못했어요')})
+    .catch(e=>{if(e.message!=='auth')toast('인터넷 연결을 확인해 주세요')});
+}
+$('reload').addEventListener('click',()=>reload().then(()=>toast('목록을 새로 불러왔어요')));
+
+const link=id=>new URL('/?e='+encodeURIComponent(id),location.href).href;
+
+function drawList(){
+  const now=new Date();
+  $('events').innerHTML=events.length?events.map(ev=>{
+    const w=new Date(ev.when),dl=new Date(ev.deadline),c=ev.count||{};
+    const past=w<now,closed=dl<now;
+    const head=String(ev.title||'제목 없음').split('\n')[0];
+    return `<li class="ev${past?' past':''}${ev.id===fresh?' new':''}${editing&&editing.id===ev.id?' cur':''}" data-id="${esc(ev.id)}">
+      <div class="edate"><b>${w.getMonth()+1}.${w.getDate()}</b><small>${WD[w.getDay()]} ${clock(w)}</small></div>
+      <div>
+        <h3>${esc(head)}</h3>
+        <p class="meta">${esc(ev.place||'장소 미정')} · ${past?'끝난 모임':closed?'응답 마감됨':md(dl)+'까지 응답'}</p>
+        <ul class="cnt">
+          <li style="--c:var(--tom)">갈게요 ${c.yes||0}</li><li style="--c:var(--but)">고민 중 ${c.maybe||0}</li><li style="--c:var(--lil)">못 가요 ${c.no||0}</li><li style="--c:var(--mint)">예상 ${(c.yes||0)+(c.plus||0)}명</li>
+        </ul>
+        <div class="acts">
+          <button type="button" class="ghost" data-act="copy">링크 복사</button>
+          <a class="ghost" href="${esc(link(ev.id))}" target="_blank" rel="noopener">초대장 보기</a>
+          <button type="button" class="ghost" data-act="edit">수정</button>
+        </div>
+      </div></li>`;
+  }).join(''):'<li class="empty">아직 모임이 없어요. 왼쪽에서 첫 모임을 만들어 보세요.</li>';
+}
+
+function copy(text){
+  const ok=()=>toast('링크를 복사했어요. 손님에게 보내 주세요');
+  const fail=()=>window.prompt('아래 링크를 복사해 주세요',text);
+  try{navigator.clipboard.writeText(text).then(ok,fail)}catch(e){fail()}
+}
+$('events').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;
+  const ev=events.find(x=>x.id===b.closest('.ev').dataset.id);if(!ev)return;
+  if(b.dataset.act==='copy')copy(link(ev.id));
+  else startEdit(ev);
+});
+
+const F=['eHost','eTitle','eWhen','eDl','ePlace','eMax','eAddr','eMap','eNote'];
+function resetForm(){
+  editing=null;
+  F.forEach(id=>{$(id).value=''});
+  $('eHost').value=store.get(localStorage,HOST_STORE);$('eMax').value=2;
+  $('fHead').textContent='새 모임 만들기';$('save').textContent='모임 등록하기';
+  $('fSub').textContent='등록하면 구글 시트에 한 줄이 생기고, 손님에게 보낼 링크가 목록에 나와요.';
+  $('cancel').hidden=true;$('editor').classList.remove('editing');$('evErr').textContent='';
+  drawList();
+}
+function startEdit(ev){
+  editing=ev;
+  const w=new Date(ev.when),dl=new Date(ev.deadline);
+  $('eHost').value=ev.host;$('eTitle').value=ev.title;$('eWhen').value=ymdhm(w);$('eDl').value=ymd(dl);
+  $('ePlace').value=ev.place;$('eMax').value=ev.maxPlus;$('eAddr').value=ev.address;$('eMap').value=ev.map;$('eNote').value=ev.note;
+  $('fHead').innerHTML='모임 수정<span class="mode">수정 중</span>';$('save').textContent='저장하기';
+  $('fSub').textContent='저장하면 시트의 이 모임 줄이 바뀌고, 이미 보낸 링크에도 바로 반영돼요.';
+  $('cancel').hidden=false;$('editor').classList.add('editing');$('evErr').textContent='';
+  drawList();
+  $('editor').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  $('eTitle').focus({preventScroll:true});
+}
+$('cancel').addEventListener('click',resetForm);
+
+$('evForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const err=t=>{$('evErr').textContent=t};
+  const title=$('eTitle').value.trim();
+  if(!title){err('제목을 적어 주세요');$('eTitle').focus();return}
+  const when=new Date($('eWhen').value);
+  if(!$('eWhen').value||isNaN(when)){err('일시를 넣어 주세요');$('eWhen').focus();return}
+  const dl=$('eDl').value,map=$('eMap').value.trim();
+  if(dl&&dl>ymd(when)){err('응답 마감은 모임 날짜보다 늦을 수 없어요');$('eDl').focus();return}
+  if(map&&!/^https:\/\//.test(map)){err('지도 링크는 https:// 로 시작해야 해요');$('eMap').focus();return}
+  const max=$('eMax').value===''?2:Math.max(0,Math.min(10,Math.floor(Number($('eMax').value))||0));
+  const event={host:$('eHost').value.trim(),title,when:when.toISOString(),place:$('ePlace').value.trim(),address:$('eAddr').value.trim(),map,deadline:dl,note:$('eNote').value.trim(),maxPlus:max};
+  err('');
+  const b=$('save');b.disabled=true;b.textContent='시트에 저장하는 중…';
+  const req=editing?call('edit',{e:editing.id,event}).then(res=>res.ok?reload().then(()=>res):res):call('create',{event});
+  const wasEdit=!!editing,before=new Set(events.map(x=>x.id));
+  req.then(res=>{
+      if(!res.ok){err(res.error||'저장하지 못했어요');return}
+      store.set(localStorage,HOST_STORE,event.host);
+      if(!wasEdit){events=res.events||[];const n=events.find(x=>!before.has(x.id));fresh=n?n.id:'';resetForm();fresh='';
+        if(n){toast('모임을 만들었어요. 링크를 복사해 손님에게 보내 주세요');const li=document.querySelector(`.ev[data-id="${n.id}"]`);if(li)li.scrollIntoView({block:'center',behavior:'smooth'})}}
+      else{resetForm();toast('모임 정보를 저장했어요')}
+    })
+    .catch(e=>{if(e.message!=='auth')err('인터넷 연결을 확인하고 다시 시도해 주세요')})
+    .finally(()=>{b.disabled=false;b.textContent=editing?'저장하기':'모임 등록하기'});
+});
+
+/* 같은 탭에서 새로고침하면 비밀번호를 다시 묻지 않는다 (탭을 닫으면 잊는다) */
+const saved=store.get(sessionStorage,KEY_STORE);
+if(saved&&API){key=saved;call('list',{}).then(res=>{if(res.ok)enter(res);else logout(res.error)}).catch(e=>{if(e.message!=='auth')logout('')})}
+else{if(!API)$('keyErr').textContent='구글 시트가 연결되지 않았어요. INVITE_API 를 확인해 주세요';$('pw').focus()}
+}
+</script>
+</body>
+</html>
