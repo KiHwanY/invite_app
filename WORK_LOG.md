@@ -406,7 +406,7 @@
 | 브랜치 | `fix/kakao-photo-scope (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 2 files changed, +24 / -1 |
-| 커밋 | `-` |
+| 커밋 | `6014a9c` |
 
 ### 요청
 - 배포 후 명단에 카카오 프로필 사진이 나오지 않음.
