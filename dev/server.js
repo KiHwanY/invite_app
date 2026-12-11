@@ -11,6 +11,7 @@
  * 주최자 수정 비밀번호: 기본 local-edit, 바꾸려면 EDIT_KEY=... npm run dev
  * 장소 검색·카카오 로그인: 기본은 가짜(로그인은 '로컬 손님' 계정으로 바로 돌아온다). 실제 카카오는 KAKAO_REST_KEY=... npm run dev
  * 초기화: 서버를 끄고 dev/data.json 을 지운 뒤 다시 실행
+ * 느린 Apps Script 흉내: API_DELAY_MS=2500 npm run dev (실제 사이트처럼 /api 응답을 늦춘다)
  */
 process.env.TZ = 'Asia/Seoul'; // Apps Script 프로젝트 시간대와 맞춘다
 
@@ -26,6 +27,7 @@ const CODE = path.join(ROOT, 'apps-script', 'Code.gs');
 const DATA = path.join(__dirname, 'data.json');
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_BODY = 16 * 1024;
+const API_DELAY_MS = Number(process.env.API_DELAY_MS) || 0;
 // 로컬 전용 주최자 비밀번호 (Apps Script 의 스크립트 속성 EDIT_KEY 대신). 실제 비밀번호는 여기 쓰지 않는다.
 const EDIT_KEY = process.env.EDIT_KEY || 'local-edit';
 const cache = new Map(); // CacheService 흉내 (서버가 켜져 있는 동안만)
@@ -169,7 +171,7 @@ function send(res, status, type, body) {
 }
 
 function api(req, res, url) {
-  const json = out => send(res, 200, 'application/json; charset=utf-8', out.content);
+  const json = out => setTimeout(() => send(res, 200, 'application/json; charset=utf-8', out.content), API_DELAY_MS);
   if (req.method === 'GET') return json(run(ctx => ctx.doGet({ parameter: Object.fromEntries(url.searchParams) })));
   if (req.method !== 'POST') return send(res, 405, 'text/plain; charset=utf-8', 'GET, POST 만 받아요');
   let body = '';

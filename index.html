@@ -123,6 +123,7 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .wall p{margin:0;font-size:15px}
 .fine{color:var(--soft);font-size:13px;margin:0}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
+.saving{margin:4px 0 0;font-size:13px;color:var(--soft)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;width:max-content;max-width:calc(100% - 32px)}
 .toast.on{transform:translate(-50%,0)}
 h1,.note{white-space:pre-line}
@@ -243,7 +244,7 @@ body.noscroll{overflow:hidden}
       </form>
       <div class="done" id="done" hidden>
         <div class="dface" id="dface"></div>
-        <div><p class="dt" id="dtitle"></p><p id="dsub"></p><button type="button" class="ghost" id="edit">답변 바꾸기</button></div>
+        <div><p class="dt" id="dtitle"></p><p id="dsub"></p><p class="saving" id="saving" role="status" hidden>저장하는 중이에요…</p><button type="button" class="ghost" id="edit">답변 바꾸기</button></div>
       </div>
     </section>
 
@@ -488,6 +489,9 @@ $('f').addEventListener('submit',e=>{
   err('');
   send({n,s:pick,m:$('msg').value.trim()});
 });
+/* 속도: 보내기를 누르면 서버 응답(2~3초)을 기다리지 않고 바로 완료 화면과 명단에 반영한다.
+   저장은 뒤에서 하고, 실패하면 화면을 되돌리고 적은 답을 그대로 둔 채 알려준다. */
+let sendSeq=0;
 function send(ans,retried){
   const r=$('go').getBoundingClientRect();
   const finish=()=>{
@@ -496,18 +500,28 @@ function send(ans,retried){
   };
   if(!LIVE){me={...ans,t:Date.now()};save();finish();return}
   if(!login){goLogin(ans);return}
-  const go=$('go');go.disabled=true;go.textContent='보내는 중…';
+  const seq=++sendSeq,before={guests,me};
+  const mine={n:ans.n,s:ans.s,m:ans.m||'',mine:true};
+  guests=[mine,...guests.filter(g=>!g.mine)];me=mine;state='ok';
+  finish();$('saving').hidden=false;
+  const undo=msg=>{
+    if(seq!==sendSeq)return;
+    guests=before.guests;me=before.me;
+    showDone(false);$('nm').value=ans.n;$('msg').value=ans.m||'';pick=ans.s;render();
+    err(msg);requestAnimationFrame(()=>$('rsvp').scrollIntoView({behavior:smooth(),block:'start'}));
+  };
   /* text/plain 본문이라 CORS 사전 요청 없이 Apps Script로 바로 간다 */
   fetch(API,{method:'POST',body:JSON.stringify({e:EID,id:myId,t:login.t,...ans})})
     .then(x=>x.json())
     .then(res=>{
-      if(!res.ok&&res.login){setLogin(null);if(!retried)goLogin(ans);else err(res.error);return} /* 로그인이 만료됐으면 한 번만 다시 로그인하고 이어서 보낸다 */
-      if(!res.ok){if(res.closed)lockForm();err(res.error||'저장하지 못했어요. 다시 시도해 주세요');return}
+      if(!res.ok&&res.login){setLogin(null);if(!retried&&seq===sendSeq){goLogin(ans);return}undo(res.error);return} /* 로그인이 만료됐으면 한 번만 다시 로그인하고 이어서 보낸다 */
+      if(!res.ok){undo(res.error||'저장하지 못했어요. 다시 시도해 주세요');if(res.closed)lockForm();return}
+      if(seq!==sendSeq)return; /* 그사이 답을 또 바꿨으면 마지막 것만 반영한다 */
       const ev=parseEvent(res.event);if(ev)applyEvent(ev);
-      state='ok';take(res);remember(res);finish();
+      take(res);remember(res);render();if(me)showDone(true);
     })
-    .catch(()=>err('인터넷 연결을 확인하고 다시 보내 주세요'))
-    .finally(()=>{go.disabled=closed;showLogin()});
+    .catch(()=>undo('저장하지 못했어요. 인터넷 연결을 확인하고 다시 보내 주세요'))
+    .finally(()=>{if(seq===sendSeq)$('saving').hidden=true;showLogin()});
 }
 $('edit').addEventListener('click',()=>{
   $('nm').value=me.n;$('msg').value=me.m||'';pick=me.s;
@@ -634,7 +648,7 @@ function loadKakao(){
 function goLogin(ans){
   if(!KJS&&!window.DEV_FAKE_KAKAO){err('카카오 로그인이 아직 준비되지 않았어요. 주최자에게 알려 주세요');return}
   const nonce=newId().replace(/-/g,'').slice(0,20),st=nonce+'.'+EID;
-  keep.set(STATE_STORE,nonce,sessionStorage);keep.set(DRAFT_STORE,{e:EID,...ans},sessionStorage);
+  keep.set(STATE_STORE,nonce,sessionStorage);keep.set(DRAFT_STORE,{e:EID,i:QS.get('i')||'',...ans},sessionStorage); /* i: 돌아온 주소에는 링크 요약이 없어서 같이 둔다 */
   const go=$('go');go.disabled=true;go.textContent='카카오 로그인으로 가는 중…';
   if(window.DEV_FAKE_KAKAO){location.href='/?code=dev-1&state='+encodeURIComponent(st);return} /* 로컬 개발 서버 전용 */
   loadKakao()
@@ -676,6 +690,16 @@ function showView(res){
   else if(!$('done').hidden)showDone(false);
   render();
   return true;
+}
+/* 링크에 담긴 모임 요약(i). 주최자 페이지가 만든다. 서버 응답 전에 잠깐 보여주는 용도라 검사는 parseEvent 로 한다 */
+function snapEvent(v){
+  try{
+    const b=atob(String(v).replace(/-/g,'+').replace(/_/g,'/'));
+    const a=JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0))));
+    if(!Array.isArray(a)||a.length<6)return null;
+    const iso=m=>typeof m==='number'?new Date(m*6e4).toISOString():'';
+    return parseEvent({host:a[0],title:a[1],when:iso(a[2]),place:a[3],address:a[4],deadline:iso(a[5]),map:'',note:''});
+  }catch(e){return null}
 }
 const remember=res=>{if(EID&&res&&res.ok)keep.set(VIEW_STORE+EID,{at:Date.now(),res})};
 
@@ -779,31 +803,48 @@ $('edForm').addEventListener('submit',e=>{
 if(LIVE){
   $('fine').textContent='응답은 주최자의 구글 시트에 저장돼요. 카카오 이름은 주최자만 보고, 이 링크를 받은 사람에게는 적은 이름과 한마디만 보여요.';
   showLogin();render();
+  /* 카카오에서 돌아왔고 확인값이 맞으면, 적어 둔 답(pre)을 서버 응답 전에 바로 완료 화면으로 보여준다 */
+  const pre=OAUTH&&!OAUTH.error?keep.get(DRAFT_STORE,sessionStorage):null;
+  let preOk=!!(pre&&pre.e===EID&&L[pre.s]&&typeof pre.n==='string'&&keep.get(STATE_STORE,sessionStorage)===OAUTH.state.split('.')[0]);
   const back=OAUTH?finishLogin():null; /* 카카오에서 돌아온 경우 로그인 마무리를 모임 정보와 함께 진행 */
   if(!EID)lost('모임 링크가 올바르지 않아요. 받은 링크를 그대로 열어 주세요.');
   else{
     /* 속도: 이 기기에서 전에 본 모임이면 저장해 둔 화면을 먼저 보여주고, 서버 응답이 오면 바꾼다 */
     const seen=keep.get(VIEW_STORE+EID);
-    if(seen&&seen.res&&seen.at>Date.now()-30*864e5&&showView(seen.res))document.documentElement.classList.remove('wait');
+    let early=false; /* 서버 응답 전에 실제 모임 정보(저장된 화면이나 링크 요약)를 그렸는지 */
+    if(seen&&seen.res&&seen.at>Date.now()-30*864e5&&showView(seen.res)){early=true;document.documentElement.classList.remove('wait')}
+    else if(QS.get('i')||(pre&&pre.i)){ /* 처음 여는 링크: 링크에 담긴 요약으로 카드와 일시·장소를 먼저 그린다. 명단은 서버 응답 뒤에 */
+      const ev=snapEvent(QS.get('i')||pre.i);
+      if(ev){early=true;applyEvent(ev);if(closed)lockForm();document.documentElement.classList.remove('wait')}
+    }
+    if(preOk&&early&&!closed){
+      me={n:pre.n,s:pre.s,m:pre.m||'',mine:true};
+      guests=[me,...guests.filter(g=>!g.mine)];
+      document.documentElement.classList.remove('wait');
+      showDone(true);setStage('done');render();$('saving').hidden=false;
+      const r=$('go').getBoundingClientRect();burst(pre.s,r.left+r.width/2,r.top+r.height/2);
+    }else preOk=false; /* 미리 보여주지 않았다 */
     const F=window.FIRST,first=F&&F.e===EID&&F.id===myId?F.p:fetch(API+'?e='+encodeURIComponent(EID)+'&id='+encodeURIComponent(myId)).then(x=>x.json());
     Promise.all([first,back])
     .then(([res,b])=>{
+      /* 명단이 오기 전에 이미 보냈으면, 보낸 답이 빠진 옛 명단으로 덮지 않는다 (보내기 응답이 새 명단을 준다) */
+      if(sendSeq>0&&res&&res.ok){const ev=parseEvent(res.event);if(ev)applyEvent(ev);document.documentElement.classList.remove('wait');return}
       if(!showView(res)){lost(res.error||'모임 정보를 읽지 못했어요.');keep.set(VIEW_STORE+EID,null);return}
       remember(res);
       document.documentElement.classList.remove('wait');
       if(b){ /* 로그인하고 돌아왔으면 카드를 건너뛰고 폼으로, 적어 둔 답이 있으면 이어서 보낸다 */
-        if(me)showDone(false);
+        $('saving').hidden=true;
+        showDone(false);
         setStage('open');render();
-        if(b.msg){err(b.msg);requestAnimationFrame(()=>$('rsvp').scrollIntoView({behavior:smooth(),block:'start'}))}
+        if(b.msg){err(b.msg);if(preOk)toast('저장하지 못했어요. 아래에서 다시 보내 주세요');requestAnimationFrame(()=>$('rsvp').scrollIntoView({behavior:smooth(),block:'start'}))}
         else if(b.saved&&b.saved.ok){ /* 로그인 요청에서 이미 저장됐다 */
           const ev=parseEvent(b.saved.event);if(ev)applyEvent(ev);
           take(b.saved);remember(b.saved);
-          const r=$('go').getBoundingClientRect();
-          burst(me?me.s:b.draft.s,r.left+r.width/2,r.top+r.height/2);
+          if(!preOk){const r=$('go').getBoundingClientRect();burst(me?me.s:b.draft.s,r.left+r.width/2,r.top+r.height/2)} /* 미리 보여줬으면 이미 터뜨렸다 */
           if(me)showDone(true);render();setStage('done');
-          setTimeout(()=>$('guestPanel').scrollIntoView({behavior:smooth(),block:'nearest'}),450);
+          if(!preOk)setTimeout(()=>$('guestPanel').scrollIntoView({behavior:smooth(),block:'nearest'}),450);
         }
-        else if(b.saved){if(b.saved.closed)lockForm();else err(b.saved.error||'저장하지 못했어요. 다시 보내 주세요')}
+        else if(b.saved){if(b.saved.closed)lockForm();else err(b.saved.error||'저장하지 못했어요. 다시 보내 주세요');requestAnimationFrame(()=>$('rsvp').scrollIntoView({behavior:smooth(),block:'start'}))}
         else if(b.draft&&!closed)send({n:b.draft.n,s:b.draft.s,m:b.draft.m||''},true); /* 방금 로그인했으니 또 로그인으로 보내지 않는다 */
       }
     })

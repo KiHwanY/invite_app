@@ -4,8 +4,23 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 8787
+    },
+    {
+      "name": "dev-slow",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "API_DELAY_MS=2500",
+        "PORT=8788",
+        "npm",
+        "run",
+        "dev"
+      ],
+      "port": 8788
     }
   ]
 }
