@@ -3,7 +3,7 @@
  * 로컬 개발 서버: 구글 배포 없이 초대장과 Apps Script 저장소를 함께 띄운다.
  *
  * - apps-script/Code.gs 를 그대로 실행하고, 구글 시트 대신 dev/data.json 에 읽고 쓴다.
- * - index.html 을 내려줄 때 window.INVITE_API 를 이 서버의 /api 로 바꿔 끼운다. 파일 자체는 바꾸지 않는다.
+ * - index.html, admin.html(/admin) 을 내려줄 때 window.INVITE_API 를 이 서버의 /api 로 바꿔 끼운다. 파일 자체는 바꾸지 않는다.
  * - Code.gs 와 data.json 은 요청마다 다시 읽는다. 고치고 새로고침하면 바로 반영된다.
  *
  * 실행: npm run dev  (또는 node dev/server.js)
@@ -129,7 +129,7 @@ function api(req, res, url) {
 function file(res, pathname) {
   let rel;
   try {
-    rel = decodeURIComponent(pathname === '/' ? '/index.html' : pathname);
+    rel = decodeURIComponent(pathname === '/' ? '/index.html' : pathname === '/admin' ? '/admin.html' : pathname);
   } catch (e) {
     return send(res, 400, 'text/plain; charset=utf-8', '잘못된 주소예요');
   }
@@ -142,7 +142,7 @@ function file(res, pathname) {
     return send(res, 404, 'text/plain; charset=utf-8', '없는 파일이에요');
   }
   let body = fs.readFileSync(abs);
-  if (rel === '/index.html') body = body.toString('utf8').replace(/window\.INVITE_API\s*=\s*(['"]).*?\1;/, "window.INVITE_API='/api';");
+  if (rel === '/index.html' || rel === '/admin.html') body = body.toString('utf8').replace(/window\.INVITE_API\s*=\s*(['"]).*?\1;/, "window.INVITE_API='/api';");
   send(res, 200, type, body);
 }
 
@@ -164,6 +164,7 @@ http.createServer((req, res) => {
   const ids = (loadData()['모임'] || []).slice(1).map(r => String(r[0])).filter(Boolean);
   console.log(`초대장 로컬 서버가 켜졌어요 (Code.gs 는 가짜 시트 dev/data.json 을 써요)`);
   ids.forEach(id => console.log(`  http://localhost:${PORT}/?e=${encodeURIComponent(id)}`));
+  console.log(`주최자 페이지: http://localhost:${PORT}/admin`);
   console.log('모임 추가·응답 확인은 dev/data.json 에서 해요. 끄려면 Ctrl+C');
   console.log(`모임 정보 수정: 초대장의 "초대장 도착!" 배지를 5번 누르고 비밀번호 ${process.env.EDIT_KEY ? '(EDIT_KEY 값)' : 'local-edit'}`);
 }).on('error', e => {
