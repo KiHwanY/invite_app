@@ -183,20 +183,24 @@ function call(action,extra){
 }
 
 function logout(msg){
-  key='';store.set(sessionStorage,KEY_STORE,'');store.set(sessionStorage,LIST_STORE,'');
+  key='';listReady=false;store.set(sessionStorage,KEY_STORE,'');store.set(localStorage,LIST_STORE,'');
   $('app').hidden=true;$('out').hidden=true;$('gate').hidden=false;
   $('keyErr').textContent=msg||'';$('pw').value='';$('pw').focus();
 }
 function enter(res){
   const first=$('app').hidden;
   $('gate').hidden=true;$('app').hidden=false;$('out').hidden=false;
-  setEvents(res.events);
+  if(res)setEvents(res.events);
   if(first)resetForm();
 }
-/* 속도: 받은 목록을 이 탭에 저장해 두고, 새로고침하면 서버 응답 전에 먼저 보여준다 */
+/* 속도: 받은 목록을 이 기기에 저장해 두고, 다음에 들어올 때 서버 응답 전에 먼저 보여준다. 나가기를 누르거나 비밀번호가 틀리면 지운다 */
+let listReady=false;
 function setEvents(list){
-  events=list||[];drawList();
-  try{sessionStorage.setItem(LIST_STORE,JSON.stringify(events))}catch(e){}
+  events=list||[];listReady=true;drawList();
+  try{localStorage.setItem(LIST_STORE,JSON.stringify(events))}catch(e){}
+}
+function seenList(){
+  try{const v=JSON.parse(localStorage.getItem(LIST_STORE));return Array.isArray(v)?v:null}catch(e){return null}
 }
 
 $('keyForm').addEventListener('submit',e=>{
@@ -204,12 +208,19 @@ $('keyForm').addEventListener('submit',e=>{
   if(!API){$('keyErr').textContent='구글 시트가 연결되지 않았어요. INVITE_API 를 확인해 주세요';return}
   const pw=$('pw').value;
   if(!pw){$('keyErr').textContent='비밀번호를 넣어 주세요';return}
-  key=pw;
-  const b=$('keyGo');b.disabled=true;b.textContent='확인 중…';
+  key=pw;$('keyErr').textContent='';
+  /* 속도: 비밀번호 확인(Apps Script 2~3초)을 기다리지 않고 바로 들어간다. 목록은 전에 받아 둔 것을 먼저 보여주고,
+     확인이 끝나면 새 목록으로 바꾼다. 비밀번호가 틀리면 call() 이 첫 화면으로 되돌린다 */
+  const seen=seenList();
+  if(seen){events=seen;listReady=true}
+  enter(null);
   call('list',{})
-    .then(res=>{if(!res.ok){$('keyErr').textContent=res.error||'확인하지 못했어요';return}store.set(sessionStorage,KEY_STORE,key);enter(res)})
-    .catch(e=>{if(e.message!=='auth')$('keyErr').textContent='인터넷 연결을 확인하고 다시 시도해 주세요'})
-    .finally(()=>{b.disabled=false;b.textContent='들어가기'});
+    .then(res=>{
+      if(key!==pw)return; /* 그사이 나갔다 */
+      if(!res.ok){logout(res.error||'확인하지 못했어요');return}
+      store.set(sessionStorage,KEY_STORE,key);setEvents(res.events);
+    })
+    .catch(e=>{if(e.message!=='auth'&&key===pw)logout('인터넷 연결을 확인하고 다시 시도해 주세요')});
 });
 $('out').addEventListener('click',()=>logout(''));
 
@@ -244,7 +255,7 @@ function drawList(){
         </div>
         ${openResp.has(ev.id)?`<div class="resp">${respHtml(ev.id)}</div>`:''}
       </div></li>`;
-  }).join(''):'<li class="empty">아직 모임이 없어요. 왼쪽에서 첫 모임을 만들어 보세요.</li>';
+  }).join(''):listReady?'<li class="empty">아직 모임이 없어요. 왼쪽에서 첫 모임을 만들어 보세요.</li>':'<li class="empty">불러오는 중이에요</li>';
 }
 
 function copy(text){
@@ -387,9 +398,10 @@ $('evForm').addEventListener('submit',e=>{
 const saved=store.get(sessionStorage,KEY_STORE);
 if(saved&&API){
   key=saved;
-  let seen=null;try{seen=JSON.parse(sessionStorage.getItem(LIST_STORE))}catch(e){}
-  if(Array.isArray(seen))enter({events:seen});
-  call('list',{}).then(res=>{if(res.ok)enter(res);else logout(res.error)}).catch(e=>{if(e.message!=='auth'){if(Array.isArray(seen))toast('최신 목록을 불러오지 못했어요. 새로 불러오기를 눌러 주세요');else logout('')}})}
+  const seen=seenList();
+  if(seen){events=seen;listReady=true}
+  enter(null);
+  call('list',{}).then(res=>{if(res.ok)setEvents(res.events);else logout(res.error)}).catch(e=>{if(e.message!=='auth'){if(seen)toast('최신 목록을 불러오지 못했어요. 새로 불러오기를 눌러 주세요');else logout('')}})}
 else{if(!API)$('keyErr').textContent='구글 시트가 연결되지 않았어요. INVITE_API 를 확인해 주세요';$('pw').focus()}
 }
 </script>
