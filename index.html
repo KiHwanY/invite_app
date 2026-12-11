@@ -107,7 +107,7 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .wall p{margin:0;font-size:15px}
 .fine{color:var(--soft);font-size:13px;margin:0}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;max-width:calc(100% - 32px)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;width:max-content;max-width:calc(100% - 32px)}
 .toast.on{transform:translate(-50%,0)}
 h1,.note{white-space:pre-line}
 .duo[hidden]{display:none}
@@ -125,6 +125,16 @@ h1,.note{white-space:pre-line}
 .wrap:not([data-stage=done]) #guestPanel{display:none}
 .wrap:not([data-stage=card]) .info,#guestPanel{animation:rise .6s cubic-bezier(.34,1.56,.64,1) both}
 .pcol:focus-visible{outline:3px solid var(--tom);outline-offset:6px;border-radius:30px}
+/* 주최자 수정 화면: "초대장 도착!" 배지를 빠르게 5번 누르면 열린다 */
+.badge{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.ed{position:fixed;inset:0;z-index:40;background:color-mix(in srgb,#2b0f1c 55%,transparent);display:grid;place-items:start center;overflow-y:auto;padding:24px 16px}
+.ed[hidden],.ed form[hidden]{display:none}
+.ed-box{width:100%;max-width:560px;background:var(--panel);border:2.5px solid var(--plum);border-radius:24px;padding:clamp(18px,3vw,26px);box-shadow:6px 6px 0 var(--hard);animation:rise .45s cubic-bezier(.34,1.56,.64,1) both}
+.ed-sub{color:var(--soft);margin:6px 0 16px;font-size:15px}
+.ed-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.hint{font-weight:400;color:var(--soft);font-size:13px}
+body.noscroll{overflow:hidden}
+@media(max-width:600px){.ed-row{grid-template-columns:minmax(0,1fr)}}
 @keyframes rise{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
 @keyframes nudge{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes land{from{transform:translateY(40px) rotate(-5deg) scale(.94);opacity:0}to{transform:none;opacity:1}}
@@ -181,7 +191,7 @@ h1,.note{white-space:pre-line}
           <g transform="translate(44 262) scale(.7)"><use class="tw" href="#star" style="animation-delay:.4s"/></g>
         </g>
       </svg>
-      <span class="badge">초대장 도착!</span>
+      <span class="badge" id="badge">초대장 도착!</span>
       <span class="dday" id="dday">D-17</span>
     </div>
     <p class="tap" aria-hidden="true">카드를 눌러 열어보세요</p>
@@ -242,6 +252,41 @@ h1,.note{white-space:pre-line}
 </main>
 <canvas id="fx"></canvas>
 <div class="toast" id="toast" role="status"></div>
+<div class="ed" id="ed" hidden>
+  <div class="ed-box" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+    <div class="ghead"><h2 id="edTitle">모임 정보 수정</h2><button type="button" class="ghost" id="edClose">닫기</button></div>
+    <form id="edKey" novalidate>
+      <p class="ed-sub">주최자 비밀번호를 넣어 주세요.</p>
+      <label for="edPw">비밀번호</label>
+      <input id="edPw" type="password" autocomplete="current-password">
+      <p class="err" id="edKeyErr" role="alert"></p>
+      <button class="go" id="edKeyGo" type="submit">들어가기</button>
+    </form>
+    <form id="edForm" novalidate hidden>
+      <p class="ed-sub" id="edMode"></p>
+      <label for="eHost">주최자 <span class="hint">& 로 나누면 두 사람 아바타</span></label>
+      <input id="eHost" maxlength="30">
+      <label for="eTitle">제목 <span class="hint">줄바꿈 그대로 보여요</span></label>
+      <textarea id="eTitle" rows="2" maxlength="60"></textarea>
+      <div class="ed-row">
+        <div><label for="eWhen">일시</label><input id="eWhen" type="datetime-local"></div>
+        <div><label for="eDl">응답 마감 <span class="hint">비우면 7일 전</span></label><input id="eDl" type="date"></div>
+      </div>
+      <div class="ed-row">
+        <div><label for="ePlace">장소</label><input id="ePlace" maxlength="40"></div>
+        <div><label for="eMax">동반 최대 <span class="hint">0이면 숨김</span></label><input id="eMax" type="number" min="0" max="10" inputmode="numeric"></div>
+      </div>
+      <label for="eAddr">주소 <span class="optl">(선택)</span></label>
+      <input id="eAddr" maxlength="80">
+      <label for="eMap">지도 링크 <span class="hint">비우면 장소·주소로 네이버 지도 검색</span></label>
+      <input id="eMap" type="url" maxlength="300" placeholder="https://naver.me/...">
+      <label for="eNote">안내 문구</label>
+      <textarea id="eNote" rows="4" maxlength="500"></textarea>
+      <p class="err" id="edErr" role="alert"></p>
+      <button class="go" id="edSave" type="submit">저장하기</button>
+    </form>
+  </div>
+</div>
 <script>
 {
 /* API 주소는 <head>의 window.INVITE_API 에서 설정한다 */
@@ -497,6 +542,96 @@ function lockForm(){
   $('edit').disabled=true;
   $('left').textContent='마감됐어요';
 }
+/* 주최자가 마감을 늘렸을 때 폼을 다시 연다 */
+function unlockForm(){
+  document.querySelectorAll('#f button,#f input,#f textarea').forEach(el=>el.disabled=false);
+  err('');$('edit').disabled=false;
+}
+
+/* ---------- 주최자 수정 화면 ----------
+   "초대장 도착!" 배지를 빠르게 5번 누르면 열린다. 숨겨진 입구일 뿐 보안 장치는 아니고,
+   실제 저장은 Apps Script 가 주최자 비밀번호(스크립트 속성 EDIT_KEY)를 확인한 뒤에만 한다. */
+let edKey='',taps=0,tapAt=0,edFrom=null;
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const ymdhm=d=>`${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const edErr=t=>{$('edErr').textContent=t};
+$('badge').addEventListener('click',e=>{
+  e.stopPropagation(); /* 배지 탭으로는 카드를 열지 않는다. 열리면서 스크롤되면 연속 탭이 끊긴다 */
+  const t=Date.now();taps=t-tapAt<800?taps+1:1;tapAt=t;
+  if(taps>=5){taps=0;openEditor()}
+});
+function openEditor(){
+  if(LIVE&&(state!=='ok'||!EID))return; /* 모임을 읽지 못했으면 고칠 대상이 없다 */
+  edFrom=document.activeElement;
+  $('ed').hidden=false;document.body.classList.add('noscroll');
+  if(!LIVE||edKey){showEdForm();return}
+  $('edKey').hidden=false;$('edForm').hidden=true;
+  $('edPw').value='';$('edKeyErr').textContent='';$('edPw').focus();
+}
+function closeEditor(){
+  $('ed').hidden=true;document.body.classList.remove('noscroll');
+  if(edFrom&&edFrom.focus)edFrom.focus();
+}
+function showEdForm(){
+  $('edKey').hidden=true;$('edForm').hidden=false;edErr('');
+  $('edMode').textContent=LIVE?'저장하면 구글 시트의 이 모임 줄이 바로 바뀌고, 링크를 연 모든 사람에게 보여요.':'데모 모드라 이 화면에만 적용돼요. 새로고침하면 원래대로 돌아가요.';
+  $('eHost').value=EV.host;$('eTitle').value=EV.title;
+  $('eWhen').value=ymdhm(EV.when);$('eDl').value=ymd(EV.deadline);
+  $('ePlace').value=EV.place;$('eMax').value=EV.maxPlus;
+  $('eAddr').value=EV.address;$('eMap').value=EV.map;$('eNote').value=EV.note;
+  $('eHost').focus();
+}
+$('edClose').addEventListener('click',closeEditor);
+$('ed').addEventListener('click',e=>{if(e.target===$('ed'))closeEditor()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ed').hidden)closeEditor()});
+$('edKey').addEventListener('submit',e=>{
+  e.preventDefault();
+  const key=$('edPw').value;
+  if(!key){$('edKeyErr').textContent='비밀번호를 넣어 주세요';return}
+  const b=$('edKeyGo');b.disabled=true;b.textContent='확인 중…';
+  fetch(API,{method:'POST',body:JSON.stringify({action:'unlock',e:EID,key})})
+    .then(x=>x.json())
+    .then(res=>{if(res.ok){edKey=key;showEdForm()}else{$('edKeyErr').textContent=res.error||'확인하지 못했어요';$('edPw').select()}})
+    .catch(()=>{$('edKeyErr').textContent='인터넷 연결을 확인하고 다시 시도해 주세요'})
+    .finally(()=>{b.disabled=false;b.textContent='들어가기'});
+});
+/* 저장 후 화면 전체를 새 모임 정보로 다시 그린다 */
+function afterEdit(ev,res){
+  closed=false;applyEvent(ev);
+  if(res&&res.closed)closed=true;
+  if(res)take(res);
+  if(closed)lockForm();else unlockForm();
+  if(me)showDone(true);
+  render();closeEditor();toast('모임 정보를 저장했어요');
+}
+$('edForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const when=new Date($('eWhen').value);
+  if(!$('eWhen').value||isNaN(when)){edErr('일시를 넣어 주세요');$('eWhen').focus();return}
+  const dl=$('eDl').value,map=$('eMap').value.trim();
+  if(dl&&dl>ymd(when)){edErr('응답 마감은 모임 날짜보다 늦을 수 없어요');$('eDl').focus();return}
+  if(map&&!/^https:\/\//.test(map)){edErr('지도 링크는 https:// 로 시작해야 해요');$('eMap').focus();return}
+  const max=Math.max(0,Math.min(10,Math.floor(Number($('eMax').value))||0));
+  const raw={host:$('eHost').value.trim(),title:$('eTitle').value.trim(),when:when.toISOString(),place:$('ePlace').value.trim(),address:$('eAddr').value.trim(),map,deadline:dl,note:$('eNote').value.trim(),maxPlus:$('eMax').value===''?3:max};
+  edErr('');
+  if(!LIVE){
+    let deadline;
+    if(dl){const [y,m,d]=dl.split('-').map(Number);deadline=new Date(y,m-1,d,23,59,59)}
+    else{deadline=new Date(when);deadline.setDate(deadline.getDate()-7);deadline.setHours(23,59,59,0)}
+    afterEdit({...raw,when,deadline},null);return;
+  }
+  const b=$('edSave');b.disabled=true;b.textContent='저장하는 중…';
+  fetch(API,{method:'POST',body:JSON.stringify({action:'edit',e:EID,key:edKey,id:myId,event:raw})})
+    .then(x=>x.json())
+    .then(res=>{
+      if(res.ok){const ev=parseEvent(res.event);if(ev){afterEdit(ev,res);return}edErr('저장은 됐지만 화면을 다시 그리지 못했어요. 새로고침해 주세요');return}
+      if(res.auth===false){edKey='';$('edKey').hidden=false;$('edForm').hidden=true;$('edKeyErr').textContent=res.error;$('edPw').focus();return}
+      edErr(res.error||'저장하지 못했어요');
+    })
+    .catch(()=>edErr('인터넷 연결을 확인하고 다시 시도해 주세요'))
+    .finally(()=>{b.disabled=false;b.textContent='저장하기'});
+});
 if(LIVE){
   $('fine').textContent='응답은 주최자의 구글 시트에 저장되고, 이 링크를 받은 사람에게 명단과 한마디가 보여요.';
   render();

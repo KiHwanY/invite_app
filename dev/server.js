@@ -8,6 +8,7 @@
  *
  * 실행: npm run dev  (또는 node dev/server.js)
  * 포트 변경: PORT=9000 npm run dev
+ * 주최자 수정 비밀번호: 기본 local-edit, 바꾸려면 EDIT_KEY=... npm run dev
  * 초기화: 서버를 끄고 dev/data.json 을 지운 뒤 다시 실행
  */
 process.env.TZ = 'Asia/Seoul'; // Apps Script 프로젝트 시간대와 맞춘다
@@ -22,6 +23,9 @@ const CODE = path.join(ROOT, 'apps-script', 'Code.gs');
 const DATA = path.join(__dirname, 'data.json');
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_BODY = 16 * 1024;
+// 로컬 전용 주최자 비밀번호 (Apps Script 의 스크립트 속성 EDIT_KEY 대신). 실제 비밀번호는 여기 쓰지 않는다.
+const EDIT_KEY = process.env.EDIT_KEY || 'local-edit';
+const cache = new Map(); // CacheService 흉내 (서버가 켜져 있는 동안만)
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -81,6 +85,13 @@ function run(fn) {
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ content: s, setMimeType() { return this; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'EDIT_KEY' ? EDIT_KEY : null) }) },
+    CacheService: {
+      getScriptCache: () => ({
+        get: k => { const c = cache.get(k); return c && c.until > Date.now() ? c.v : null; },
+        put: (k, v, sec) => { cache.set(k, { v: String(v), until: Date.now() + sec * 1000 }); },
+      }),
+    },
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(CODE, 'utf8'), ctx, { filename: 'apps-script/Code.gs' });
@@ -154,6 +165,7 @@ http.createServer((req, res) => {
   console.log(`초대장 로컬 서버가 켜졌어요 (Code.gs 는 가짜 시트 dev/data.json 을 써요)`);
   ids.forEach(id => console.log(`  http://localhost:${PORT}/?e=${encodeURIComponent(id)}`));
   console.log('모임 추가·응답 확인은 dev/data.json 에서 해요. 끄려면 Ctrl+C');
+  console.log(`모임 정보 수정: 초대장의 "초대장 도착!" 배지를 5번 누르고 비밀번호 ${process.env.EDIT_KEY ? '(EDIT_KEY 값)' : 'local-edit'}`);
 }).on('error', e => {
   console.error(e.code === 'EADDRINUSE' ? `${PORT} 포트를 이미 쓰고 있어요. PORT=9000 npm run dev 처럼 다른 포트로 실행해 주세요.` : e.message);
   process.exit(1);

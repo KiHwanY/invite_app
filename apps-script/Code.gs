@@ -8,7 +8,12 @@
  * API
  * - GET  ?e=<모임 id>&id=<기기 id> : 모임 정보, 마감 여부, 그 모임의 응답 명단. 내 응답에는 mine:true.
  * - POST {e, id, n, s, p, m}       : 응답 저장(덮어쓰기). 저장 후 GET 과 같은 형태로 돌려준다.
+ * - POST {action:'unlock', e, key}  : 주최자 비밀번호 확인.
+ * - POST {action:'edit', e, key, id, event:{...}} : 모임 정보 수정. 저장 후 GET 과 같은 형태로 돌려준다.
  * - 기기 id 와 다른 모임의 정보는 절대 내보내지 않는다.
+ *
+ * 주최자 비밀번호: 프로젝트 설정 > 스크립트 속성에 EDIT_KEY 를 8자 이상으로 넣는다.
+ * 없으면 화면에서 수정할 수 없다(시트에서 직접 고치면 된다). 15분 안에 10번 틀리면 15분 동안 잠근다.
  *
  * 시간은 Apps Script 프로젝트 시간대(appsscript.json: Asia/Seoul) 기준이다.
  * 처음 한 번 편집기에서 setup 을 실행하면 두 탭과 예시 모임 한 줄이 만들어진다.
@@ -56,6 +61,12 @@ function doPost(e) {
   }
   const ev = event_(String(body.e || ''));
   if (!ev) return out_({ ok: false, error: '모임을 찾을 수 없어요. 받은 링크를 다시 확인해 주세요' });
+  if (body.action === 'unlock' || body.action === 'edit') {
+    const denied = checkKey_(body.key);
+    if (denied) return out_({ ok: false, auth: false, error: denied });
+    if (body.action === 'unlock') return out_({ ok: true });
+    return out_(editEvent_(ev, body.event, String(body.id || '')));
+  }
   if (new Date() > ev.deadline) return out_({ ok: false, closed: true, error: '응답이 마감됐어요' });
 
   const id = String(body.id || '');
@@ -79,6 +90,60 @@ function doPost(e) {
     lock.releaseLock();
   }
   return out_(view_(ev, id));
+}
+
+// 주최자 비밀번호 확인. 통과하면 null, 아니면 화면에 보여줄 문구.
+function checkKey_(key) {
+  const want = PropertiesService.getScriptProperties().getProperty('EDIT_KEY') || '';
+  if (want.length < 8) return '수정 기능이 꺼져 있어요. 스크립트 속성에 EDIT_KEY 를 8자 이상으로 넣어 주세요';
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('edit-fails') || 0);
+  if (fails >= 10) return '여러 번 틀려서 잠겼어요. 15분 뒤에 다시 시도해 주세요';
+  const got = String(key == null ? '' : key);
+  let diff = got.length ^ want.length;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ got.charCodeAt(i % (got.length || 1));
+  if (diff === 0) return null;
+  cache.put('edit-fails', String(fails + 1), 15 * 60);
+  return '비밀번호가 맞지 않아요';
+}
+
+// 모임 한 줄을 화면에서 보낸 값으로 바꾼다. id 는 바꾸지 않는다.
+function editEvent_(ev, raw, id) {
+  raw = raw && typeof raw === 'object' ? raw : {};
+  const when = new Date(String(raw.when || ''));
+  if (isNaN(when.getTime())) return { ok: false, error: '일시를 확인해 주세요' };
+  let deadline = '';
+  const dl = String(raw.deadline || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dl) deadline = new Date(Number(dl[1]), Number(dl[2]) - 1, Number(dl[3]));
+  else if (raw.deadline) return { ok: false, error: '응답 마감 날짜를 확인해 주세요' };
+  if (deadline && deadline > when) return { ok: false, error: '응답 마감은 모임 날짜보다 늦을 수 없어요' };
+  const map = String(raw.map || '').trim();
+  if (map && !/^https:\/\//.test(map)) return { ok: false, error: '지도 링크는 https:// 로 시작해야 해요' };
+  const max = Math.floor(Number(raw.maxPlus));
+  const row = [
+    ev.id,
+    clean_(raw.host, 30),
+    cleanText_(raw.title, 60),
+    when,
+    clean_(raw.place, 40),
+    clean_(raw.address, 80),
+    clean_(map, 300),
+    deadline,
+    cleanText_(raw.note, 500),
+    isNaN(max) ? DEFAULT_MAX_PLUS : Math.max(0, Math.min(10, max)),
+  ];
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = sheet_(EVENT_SHEET, EVENT_HEAD);
+    const idx = rows_(sh, EVENT_HEAD.length).findIndex(r => String(r[0]).trim() === ev.id);
+    if (idx < 0) return { ok: false, error: '모임을 찾을 수 없어요' };
+    sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
+  } finally {
+    lock.releaseLock();
+  }
+  return view_(event_(ev.id), /^[A-Za-z0-9-]{16,64}$/.test(id) ? id : '');
 }
 
 function view_(ev, id) {
@@ -175,6 +240,13 @@ function toDate_(v) {
 // 줄바꿈·제어문자 제거, 길이 제한, 시트 수식으로 해석되지 않게 앞에 ' 를 붙인다.
 function clean_(v, max) {
   let s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return s;
+}
+
+// clean_ 과 같되 줄바꿈은 남긴다 (제목, 안내 문구).
+function cleanText_(v, max) {
+  let s = String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, max);
   if (/^[=+\-@]/.test(s)) s = "'" + s;
   return s;
 }
