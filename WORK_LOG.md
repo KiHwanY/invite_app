@@ -317,7 +317,7 @@
 | 브랜치 | `feature/admin-fast-login (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 2 files changed, +48 / -14 |
-| 커밋 | `-` |
+| 커밋 | `9063f19` |
 
 ### 요청
 - 주최자 페이지에서 비밀번호를 넣고 들어가기를 누르면 "확인 중…"으로 2~3초 이상 기다려야 해서 개선 필요.
