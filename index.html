@@ -438,13 +438,14 @@ function parseEvent(raw){
   return {host:s(raw.host),title:s(raw.title),when,place:s(raw.place),address:s(raw.address),map:/^https:\/\//.test(map)?map:'',deadline,note:s(raw.note)};
 }
 /* 링크가 틀렸거나 모임이 없을 때 */
-function lost(msg){
+function lost(msg,head){
   const root=document.documentElement;
   root.classList.remove('wait');root.classList.add('lost');
   setStage('open');
-  $('title').textContent='초대장을 찾을 수 없어요';
+  head=head||'초대장을 찾을 수 없어요';
+  $('title').textContent=head;
   $('oops').textContent=msg;$('oops').hidden=false;
-  document.title='초대장을 찾을 수 없어요';
+  document.title=head;
 }
 
 let me=null;
@@ -895,7 +896,11 @@ if(LIVE){
   const pre=OAUTH&&!OAUTH.error?keep.get(DRAFT_STORE,sessionStorage):null;
   let preOk=!!(pre&&pre.e===EID&&L[pre.s]&&typeof pre.n==='string'&&keep.get(STATE_STORE,sessionStorage)===OAUTH.state.split('.')[0]);
   const back=OAUTH?finishLogin():null; /* 카카오에서 돌아온 경우 로그인 마무리를 모임 정보와 함께 진행 */
-  if(!EID)lost('모임 링크가 올바르지 않아요. 받은 링크를 그대로 열어 주세요.');
+  /* 주소에 모임이 없고 이 기기에서 본 모임도 없으면(처음 온 사람이 주소 뒤를 지운 경우) 받은 링크로 들어오라고 안내한다 */
+  if(!EID){
+    if(QS.has('e')||OAUTH)lost('모임 링크가 올바르지 않아요. 받은 링크를 그대로 열어 주세요.');
+    else lost('카카오톡이나 문자로 받은 초대 링크를 눌러 들어와 주세요. 한 번 열어 본 모임은 다음부터 주소만 입력해도 열려요.','초대 링크로 들어와 주세요');
+  }
   else{
     /* 속도: 이 기기에서 전에 본 모임이면 저장해 둔 화면을 먼저 보여주고, 서버 응답이 오면 바꾼다 */
     const seen=keep.get(VIEW_STORE+EID);

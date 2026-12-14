@@ -12,6 +12,8 @@
  * 장소 검색·카카오 로그인: 기본은 가짜(로그인은 '로컬 손님' 계정으로 바로 돌아온다). 실제 카카오는 KAKAO_REST_KEY=... npm run dev
  * 초기화: 서버를 끄고 dev/data.json 을 지운 뒤 다시 실행
  * 느린 Apps Script 흉내: API_DELAY_MS=2500 npm run dev (실제 사이트처럼 /api 응답을 늦춘다)
+ * 가짜 카카오 프로필 사진: 화면에서 k.kakaocdn.net/dn/dev/… 주소를 이 서버의 /__dev/photo/N.svg 로 바꿔 보여준다 (파일은 그대로)
+ * 테스트: npm test (임시 데이터 파일로 서버를 따로 띄워서 dev/data.json 은 건드리지 않는다)
  */
 process.env.TZ = 'Asia/Seoul'; // Apps Script 프로젝트 시간대와 맞춘다
 
@@ -24,7 +26,7 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const CODE = path.join(ROOT, 'apps-script', 'Code.gs');
-const DATA = path.join(__dirname, 'data.json');
+const DATA = process.env.DEV_DATA ? path.resolve(process.env.DEV_DATA) : path.join(__dirname, 'data.json'); // 테스트는 DEV_DATA 로 임시 파일을 쓴다
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_BODY = 16 * 1024;
 const API_DELAY_MS = Number(process.env.API_DELAY_MS) || 0;
@@ -150,6 +152,8 @@ function run(fn) {
       getScriptCache: () => ({
         get: k => { const c = cache.get(k); return c && c.until > Date.now() ? c.v : null; },
         put: (k, v, sec) => { cache.set(k, { v: String(v), until: Date.now() + sec * 1000 }); },
+        getAll: ks => { const o = {}; ks.forEach(k => { const c = cache.get(k); if (c && c.until > Date.now()) o[k] = c.v; }); return o; },
+        putAll: (o, sec) => { Object.entries(o).forEach(([k, v]) => cache.set(k, { v: String(v), until: Date.now() + sec * 1000 })); },
         remove: k => { cache.delete(k); },
         removeAll: ks => { ks.forEach(k => cache.delete(k)); },
       }),
@@ -208,9 +212,27 @@ function file(res, pathname) {
   if (rel === '/index.html' || rel === '/admin.html') {
     body = body.toString('utf8').replace(/window\.INVITE_API\s*=\s*(['"]).*?\1;/, "window.INVITE_API='/api';");
     // 실제 카카오 키가 없으면 카카오 로그인 대신 가짜 코드로 바로 돌아오게 한다
-    if (!KAKAO_REST_KEY) body = body.replace('</head>', '<script>window.DEV_FAKE_KAKAO=true;</script>\n</head>');
+    if (!KAKAO_REST_KEY) body = body.replace('</head>', '<script>window.DEV_FAKE_KAKAO=true;</script>\n' + DEV_PHOTO_JS + '</head>');
   }
   send(res, 200, type, body);
+}
+
+// 가짜 카카오 사진 주소(https://k.kakaocdn.net/dn/dev/localN_…)는 실제로 없어서, 화면에 붙는 순간 이 서버의 그림으로 바꾼다.
+// 화면 코드의 사진 주소 검사(kakaocdn.net 만 허용)는 그대로 두고 로컬에서만 사진이 보이게 하려는 것이다.
+const DEV_PHOTO_JS = `<script>(function(){
+  var re=/^https:\\/\\/k\\.kakaocdn\\.net\\/dn\\/dev\\/local(\\d+)_/;
+  var fix=function(img){var m=re.exec(img.getAttribute('src')||'');if(m)img.setAttribute('src','/__dev/photo/'+m[1]+'.svg')};
+  new MutationObserver(function(list){list.forEach(function(r){
+    if(r.type==='attributes')fix(r.target);
+    else r.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.tagName==='IMG')fix(n);n.querySelectorAll&&n.querySelectorAll('img').forEach(fix)});
+  })}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
+})();</script>
+`;
+// 계정 번호마다 색이 다른 동그란 그림 (가짜 프로필 사진)
+function devPhoto(res, n) {
+  const hue = (Number(n) * 67) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="110" height="110" viewBox="0 0 110 110"><rect width="110" height="110" fill="hsl(${hue},65%,62%)"/><circle cx="55" cy="44" r="20" fill="#fff" opacity=".9"/><ellipse cx="55" cy="98" rx="34" ry="26" fill="#fff" opacity=".9"/><text x="96" y="22" font-family="sans-serif" font-size="16" font-weight="700" fill="#fff" text-anchor="end">${n}</text></svg>`;
+  send(res, 200, 'image/svg+xml', svg);
 }
 
 function fail(res, e) {
@@ -221,7 +243,9 @@ function fail(res, e) {
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
+    const photo = /^\/__dev\/photo\/(\d{1,3})\.svg$/.exec(url.pathname);
     if (url.pathname === '/api') api(req, res, url);
+    else if (photo) devPhoto(res, photo[1]);
     else file(res, url.pathname);
   } catch (e) {
     fail(res, e);
