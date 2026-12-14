@@ -36,6 +36,7 @@
  * 이미 쓰던 시트라면 setup 이 빠진 머리글(카카오 id, 카카오 이름)만 채운다.
  *
  * 속도: 시트 읽기는 CacheService 에 5분 동안 담아 두고, 이 스크립트가 시트를 바꾸면 바로 지운다.
+ * 응답이 많아 한 칸(100KB)을 넘으면 여러 칸에 나눠 담는다 (putRows_).
  * 시트를 손으로 고치면 onEdit 이 캐시를 지운다. (그래도 옛 값이 보이면 편집기에서 clearCache 실행)
  */
 const EVENT_SHEET = '모임';
@@ -464,21 +465,52 @@ function sheet_(name, head) {
 // 저장할 줄을 찾을 때는 캐시가 아니라 rows_ 로 시트를 직접 읽는다.
 function data_(name, head) {
   const cache = CacheService.getScriptCache();
-  const hit = cache.get('rows:' + name);
-  if (hit) {
-    try { return JSON.parse(hit); } catch (err) {}
-  }
+  const hit = readRows_(cache, 'rows:' + name);
+  if (hit) return hit;
   const rows = rows_(sheet_(name, head), head.length);
   putRows_(name, rows);
   return rows;
 }
 
-// 시트 값을 캐시에 넣는다. 너무 크면 넣지 않고, 남아 있던 옛 캐시는 지운다.
+// 시트 값을 캐시에 넣는다. 캐시 한 칸은 100KB 까지라 (한글 3바이트 기준 여유를 두고) 25,000자씩 나눠 담는다.
+// 짧으면 예전처럼 'rows:이름' 한 칸에 JSON 을 그대로, 길면 조각들을 먼저 넣고 'rows:이름' 에는 'c:묶음표시:조각수' 를 넣는다.
+// 묶음표시가 매번 달라서 다른 저장의 조각과 섞이지 않는다. 조각이 하나라도 없으면 캐시가 없는 것으로 보고 시트를 읽는다.
+// 너무 크면(CACHE_PARTS 조각 초과) 넣지 않고, 남아 있던 옛 캐시는 지운다.
+const CACHE_PART = 25000;
+const CACHE_PARTS = 20;
 function putRows_(name, rows) {
   const cache = CacheService.getScriptCache();
+  const key = 'rows:' + name;
   const json = JSON.stringify(rows);
-  if (json.length < 30000) cache.put('rows:' + name, json, CACHE_SEC); // 캐시 한 칸은 100KB 까지 (한글 3바이트 기준 여유)
-  else cache.remove('rows:' + name);
+  if (json.length <= CACHE_PART) return cache.put(key, json, CACHE_SEC);
+  const n = Math.ceil(json.length / CACHE_PART);
+  if (n > CACHE_PARTS) return cache.remove(key);
+  const tag = Utilities.getUuid().slice(0, 8);
+  const parts = {};
+  for (let i = 0; i < n; i++) parts[key + ':' + tag + ':' + i] = json.slice(i * CACHE_PART, (i + 1) * CACHE_PART);
+  cache.putAll(parts, CACHE_SEC + 30); // 조각이 머리보다 조금 더 오래 남게 해서, 머리만 남고 조각이 사라지는 일을 줄인다
+  cache.put(key, 'c:' + tag + ':' + n, CACHE_SEC);
+}
+
+// putRows_ 가 넣은 값을 읽는다. 없거나 조각이 빠졌거나 깨졌으면 null.
+function readRows_(cache, key) {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  let json = hit;
+  const m = /^c:([A-Za-z0-9-]+):(\d+)$/.exec(hit);
+  if (m) {
+    const keys = [];
+    for (let i = 0; i < Number(m[2]); i++) keys.push(key + ':' + m[1] + ':' + i);
+    const got = cache.getAll(keys);
+    if (keys.some(k => typeof got[k] !== 'string')) return null;
+    json = keys.map(k => got[k]).join('');
+  }
+  try {
+    const rows = JSON.parse(json);
+    return Array.isArray(rows) ? rows : null;
+  } catch (err) {
+    return null;
+  }
 }
 
 function dropCache_() {
