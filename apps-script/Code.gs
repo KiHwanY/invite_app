@@ -13,7 +13,7 @@
  * - POST {action:'kakao', code, redirect, answer?} : 카카오 로그인 코드로 카카오 계정을 확인하고 서명한 로그인 토큰 t 를 준다.
  *   answer({e, id, n, s, m})를 같이 보내면 로그인한 계정으로 바로 저장하고 결과를 saved 에 담는다(왕복 한 번 줄이기).
  * - POST {e, id, t, n, s, m}       : 응답 저장(덮어쓰기). 로그인 토큰 t 가 있어야 한다. 저장 후 GET 과 같은 형태로 돌려준다.
- *   n 은 손님이 적은 이름(가명 가능)이고 명단에는 이것만 나간다. 카카오 이름은 주최자 전용 응답 보기에만 나간다.
+ *   n 은 손님이 적은 이름(가명 가능)이다. 명단에는 이 이름과 카카오 프로필 사진(p)이 나가고, 카카오 이름은 주최자 전용 응답 보기에만 나간다.
  * 주최자 전용 (비밀번호 key 필요, 주최자 페이지 /admin 과 초대장의 배지 5번 탭 수정 화면에서 쓴다)
  * - POST {action:'unlock', key}                  : 비밀번호 확인.
  * - POST {action:'list', key}                    : 모든 모임과 응답 수(갈게요·고민 중·못 가요).
@@ -21,7 +21,7 @@
  * - POST {action:'edit', e, key, id, event:{...}, list?} : 모임 정보 수정. 저장 후 GET 과 같은 형태로 돌려준다.
  *   list:true 면 주최자 페이지용 모임 목록(events)도 같이 준다.
  * - POST {action:'place', key, q}                : 카카오 장소 검색. 가게 이름으로 주소와 카카오맵 링크를 찾는다.
- * - POST {action:'responses', key, e}           : 그 모임의 응답과 카카오 이름(주최자만 본다).
+ * - POST {action:'responses', key, e}           : 그 모임의 응답과 카카오 이름·프로필 사진(주최자만 본다).
  * - 기기 id 와 다른 모임의 정보는 절대 내보내지 않는다.
  *
  * 주최자 비밀번호: 프로젝트 설정 > 스크립트 속성에 EDIT_KEY 를 8자 이상으로 넣는다.
@@ -231,6 +231,7 @@ function listResponses_(eid) {
       m: String(r[5] || ''),
       t: toDate_(r[6]) ? toDate_(r[6]).toISOString() : '',
       kn: String(r[8] || ''),
+      p: photo_(r[9]),
     }));
   rows.sort((a, b) => (b.t > a.t ? 1 : b.t < a.t ? -1 : 0));
   return { ok: true, responses: rows };
