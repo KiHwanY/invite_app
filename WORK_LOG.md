@@ -487,7 +487,7 @@
 | 브랜치 | `fix/invite-editor-match-admin (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 2 files changed, +78 / -9 |
-| 커밋 | `-` |
+| 커밋 | `3faf32e` |
 
 ### 요청
 - 초대장의 "초대장 도착!" 배지를 5번 눌러 여는 모임 수정 창이 주최자 페이지(/admin)와 같은 항목으로 수정할 수 있게 맞춰 달라(버전이 안 맞음).
