@@ -507,7 +507,7 @@
 | 브랜치 | `feature/host-result-view (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 3 files changed, +41 / -3 |
-| 커밋 | `-` |
+| 커밋 | `6f50174` |
 
 ### 요청
 - 주최자 페이지에서 모임마다 '초대장 보기'로 들어가면 응답 보내기 부분으로 보내지 말고 바로 결과(명단) 화면이 나오게.
