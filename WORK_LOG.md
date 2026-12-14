@@ -587,7 +587,7 @@
 | 브랜치 | `feature/local-test-cache (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 9 files changed, +393 / -15 |
-| 커밋 | `-` |
+| 커밋 | `d084d68` |
 
 ### 요청
 - Netlify 배포가 멈춘 동안 로컬에서 할 수 있는 개선 A 1~4 를 한 브랜치에서 진행: 테스트를 저장소로 옮기기, 로컬 가짜 프로필 사진, 모임 정보 없이 들어온 첫 방문 안내, 큰 시트 캐시.
