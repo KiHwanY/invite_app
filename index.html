@@ -634,7 +634,9 @@ const keep={
   set:(k,v,st)=>{try{v==null?(st||localStorage).removeItem(k):(st||localStorage).setItem(k,JSON.stringify(v))}catch(e){}}
 };
 let login=keep.get(LOGIN_STORE);
-if(!login||!login.t||!(login.x>Date.now()))login=null;
+/* 프로필 사진 기능 전에 한 로그인(저장값에 p 가 없음)은 토큰에 사진이 없어서, 한 번 다시 카카오 로그인하게 한다.
+   (p 가 '' 인 건 기본 이미지라 사진이 없는 계정이고, 그대로 쓴다) */
+if(!login||!login.t||!(login.x>Date.now())||!('p' in login))login=null;
 let switchAccount=false,kakaoSdk=null;
 function setLogin(v){login=v;keep.set(LOGIN_STORE,v);showLogin()}
 function showLogin(){
