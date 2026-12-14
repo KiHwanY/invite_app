@@ -467,7 +467,7 @@
 | 브랜치 | `ux/no-saving-wait (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 2 files changed, +27 / -8 |
-| 커밋 | `-` |
+| 커밋 | `85d1367` |
 
 ### 요청
 - 저장 후 시트 재읽기 제거를 배포한 뒤에도 "저장하는 중이에요…" 가 사라지는 데 3초 걸림.
