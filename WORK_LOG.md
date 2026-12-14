@@ -447,7 +447,7 @@
 | 브랜치 | `perf/save-without-reread (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 2 files changed, +41 / -7 |
-| 커밋 | `-` |
+| 커밋 | `aca7629` |
 
 ### 요청
 - 프로필 사진 표시는 확인됨. 카카오 로그인을 거쳐 응답이 생성되기까지 3초 정도 걸려 개선 필요.
