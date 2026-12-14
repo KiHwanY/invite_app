@@ -527,7 +527,7 @@
 | 브랜치 | `fix/qa-version-mismatch (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 4 files changed, +35 / -8 |
-| 커밋 | `-` |
+| 커밋 | `5cdb087` |
 
 ### 요청
 - 전체 테스트: 결함, 속도 이슈, 카카오 기능을 붙이며 이전 버전과 현재 버전이 안 맞는 부분 점검.
