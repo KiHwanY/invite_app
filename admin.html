@@ -78,6 +78,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .ghost.kakao:hover{background:#f5dc00}
 .resp{margin-top:12px;border-top:2px dashed var(--line);padding-top:10px}
 .resp>p{margin:0 0 8px;font-size:13px;color:var(--soft)}
+.resp .kp{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:-5px;margin-right:6px;border:1.5px solid var(--plum)}
 .resp ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .resp li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:baseline;font-size:14px}
 .st{font-size:12px;font-weight:700;padding:0 8px;border-radius:999px;border:2px solid var(--plum);background:color-mix(in srgb,var(--c) 40%,var(--panel));white-space:nowrap}
@@ -281,14 +282,16 @@ $('events').addEventListener('click',e=>{
 /* 응답 보기: 손님이 적은 이름 옆에 카카오 이름을 같이 보여준다 (이 화면과 시트에서만 보인다) */
 const openResp=new Set(),respCache={};
 const SL={yes:['갈게요','var(--tom)'],maybe:['고민 중','var(--but)'],no:['못 가요','var(--lil)']};
+/* 카카오 프로필 사진 주소(카카오 CDN https)만 쓴다 (초대장 index.html 과 같은 규칙) */
+const okPhoto=v=>typeof v==='string'&&/^https:\/\/[a-z0-9.-]+\.kakaocdn\.net\/[^\s"'<>]+$/.test(v)?v:'';
 function respHtml(id){
   const r=respCache[id];
   if(r===undefined)return '<p>불러오는 중이에요</p>';
   if(r===null)return '<p>응답을 불러오지 못했어요. 응답 닫기 후 다시 눌러 주세요</p>';
   if(!r.length)return '<p>아직 응답이 없어요</p>';
-  return `<p>명단에는 손님이 적은 이름만 보이고, 카카오 이름은 여기서만 보여요.</p><ul>${r.map(x=>{
-    const [l,c]=SL[x.s]||SL.maybe,t=x.t?new Date(x.t):null;
-    return `<li><span class="st" style="--c:${c}">${l}</span><span><b>${esc(x.n)}</b>${x.kn?`<span class="kn">카카오 ${esc(x.kn)}</span>`:'<span class="kn none">로그인 전 응답</span>'}${t?`<span class="kn">· ${t.getMonth()+1}/${t.getDate()}</span>`:''}</span>${x.m?`<span class="rm">“${esc(x.m)}”</span>`:''}</li>`;
+  return `<p>손님 명단에는 적은 이름과 카카오 프로필 사진이 보이고, 카카오 이름은 여기서만 보여요.</p><ul>${r.map(x=>{
+    const [l,c]=SL[x.s]||SL.maybe,t=x.t?new Date(x.t):null,ph=okPhoto(x.p);
+    return `<li><span class="st" style="--c:${c}">${l}</span><span>${ph?`<img class="kp" src="${esc(ph)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">`:''}<b>${esc(x.n)}</b>${x.kn?`<span class="kn">카카오 ${esc(x.kn)}</span>`:'<span class="kn none">로그인 전 응답</span>'}${t?`<span class="kn">· ${t.getMonth()+1}/${t.getDate()}</span>`:''}</span>${x.m?`<span class="rm">“${esc(x.m)}”</span>`:''}</li>`;
   }).join('')}</ul>`;
 }
 function toggleResp(id){
