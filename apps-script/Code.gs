@@ -146,11 +146,17 @@ function saveAnswer_(body, who) {
     const row = [id, ev.id, n, STATUS[s], 0, m, new Date(), who.k, clean_(who.n, 30), photo];
     if (idx >= 0) sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
-    dropCache_();
+    // 속도: 시트를 다시 읽지 않는다. 잠금 안에서 방금 읽은 줄에 저장한 줄을 반영하면 지금 시트와 같으므로,
+    // 그 값으로 명단을 만들고 캐시도 그 값으로 바꿔 둔다 (모임 탭 캐시는 그대로).
+    // 시트는 앞의 ' (글자로 표시)를 읽을 때 떼므로 똑같이 뗀다 (clean_ 이 수식 방지로 붙인 것).
+    const asRead = row.map(v => (typeof v === 'string' && v.charAt(0) === "'" ? v.slice(1) : v));
+    if (idx >= 0) rows[idx] = asRead;
+    else rows.push(asRead);
+    putRows_(RESP_SHEET, rows);
+    return view_(ev, id, who.k, rows);
   } finally {
     lock.releaseLock();
   }
-  return view_(ev, id, who.k);
 }
 
 // 카카오 로그인: 인가 코드를 토큰으로 바꾸고 카카오 계정 번호와 프로필 이름을 확인한 뒤, 서명한 로그인 토큰을 준다.
@@ -364,12 +370,12 @@ function listEvents_() {
 }
 
 // k: 로그인한 카카오 계정 번호(없으면 ''). 있으면 그 계정의 응답과, 이 기기의 로그인 전 응답을 mine 으로 표시한다.
-function view_(ev, id, k) {
+function view_(ev, id, k, rows) {
   return {
     ok: true,
     closed: new Date() > ev.deadline,
     event: eventJson_(ev),
-    list: list_(ev.id, id, k || ''),
+    list: list_(ev.id, id, k || '', rows),
   };
 }
 
@@ -422,9 +428,10 @@ function parseEvent_(eid, r) {
   };
 }
 
-function list_(eid, id, k) {
+// rows: 응답 탭 값(이미 읽어 둔 게 있으면 넘긴다). 없으면 캐시/시트에서 읽는다.
+function list_(eid, id, k, rows) {
   const code = label => Object.keys(STATUS).find(k => STATUS[k] === label);
-  return data_(RESP_SHEET, RESP_HEAD)
+  return (rows || data_(RESP_SHEET, RESP_HEAD))
     .filter(r => r[0] && String(r[1]) === eid && r[2])
     .map(r => ({
       n: String(r[2]),
@@ -461,9 +468,16 @@ function data_(name, head) {
     try { return JSON.parse(hit); } catch (err) {}
   }
   const rows = rows_(sheet_(name, head), head.length);
+  putRows_(name, rows);
+  return rows;
+}
+
+// 시트 값을 캐시에 넣는다. 너무 크면 넣지 않고, 남아 있던 옛 캐시는 지운다.
+function putRows_(name, rows) {
+  const cache = CacheService.getScriptCache();
   const json = JSON.stringify(rows);
   if (json.length < 30000) cache.put('rows:' + name, json, CACHE_SEC); // 캐시 한 칸은 100KB 까지 (한글 3바이트 기준 여유)
-  return rows;
+  else cache.remove('rows:' + name);
 }
 
 function dropCache_() {
