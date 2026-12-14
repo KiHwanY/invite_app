@@ -149,6 +149,8 @@ h1,.note{white-space:pre-line}
 .wrap[data-stage=card] .tap{display:block}
 .wrap[data-stage=card] .info{display:none}
 .wrap:not([data-stage=done]) #guestPanel{display:none}
+/* 결과 보기(주최자 페이지의 '초대장 보기', ?view=result): 응답 폼 없이 정보와 명단만 */
+.wrap.result #rsvp{display:none}
 .wrap:not([data-stage=card]) .info,#guestPanel{animation:rise .6s cubic-bezier(.34,1.56,.64,1) both}
 .pcol:focus-visible{outline:3px solid var(--tom);outline-offset:6px;border-radius:30px}
 /* 주최자 수정 화면: "초대장 도착!" 배지를 빠르게 5번 누르면 열린다 */
@@ -335,6 +337,7 @@ const LIVE=!!API;
 const QS=new URLSearchParams(location.search);
 /* 카카오 로그인에서 돌아오면 주소가 /?code=…&state=<확인값>.<모임 id> 라서 모임 id 를 state 에서 꺼내고 주소를 원래대로 돌린다 */
 const OAUTH=QS.has('state')&&(QS.has('code')||QS.has('error'))?{code:QS.get('code')||'',error:QS.get('error')||'',state:QS.get('state')||''}:null;
+const RESULT=QS.get('view')==='result';
 const EID=QS.get('e')||(OAUTH?OAUTH.state.split('.').slice(1).join('.'):'');
 if(OAUTH){try{history.replaceState(null,'',location.pathname+'?e='+encodeURIComponent(EID))}catch(e){}}
 /* 데모 모드에서 쓰는 예시 모임. 실제 모임 정보는 시트의 '모임' 탭에 적는다. */
@@ -736,6 +739,20 @@ function snapEvent(v){
     return parseEvent({host:a[0],title:a[1],when:iso(a[2]),place:a[3],address:a[4],deadline:iso(a[5]),map:'',note:''});
   }catch(e){return null}
 }
+/* 결과 보기: 카드를 건너뛰고 명단까지 펼친 뒤 명단으로 내려준다 (데이터가 처음 그려질 때 한 번) */
+let resultShown=false;
+function showResult(){
+  if(!RESULT||resultShown)return;
+  resultShown=true;
+  /* 명단 칸은 떠오르는 애니메이션(transform) 중이라 화면 위치 대신 문서 안 위치(offsetTop)로 내려간다 */
+  const go=()=>{let y=0;for(let el=$('guestPanel');el;el=el.offsetParent)y+=el.offsetTop;window.scrollTo(0,Math.max(0,y-12))};
+  requestAnimationFrame(go);
+  if(document.readyState!=='complete')window.addEventListener('load',go,{once:true}); /* 글꼴·이미지가 늦게 들어와 위치가 바뀌는 경우 */
+}
+if(RESULT){
+  $('wrap').classList.add('result');setStage('done');
+  try{history.scrollRestoration='manual'}catch(e){} /* 새로고침해도 맨 위로 되돌리지 않고 명단으로 */
+}
 const remember=res=>{if(EID&&res&&res.ok)keep.set(VIEW_STORE+EID,{at:Date.now(),res})};
 
 function lockForm(){
@@ -877,7 +894,7 @@ if(LIVE){
     /* 속도: 이 기기에서 전에 본 모임이면 저장해 둔 화면을 먼저 보여주고, 서버 응답이 오면 바꾼다 */
     const seen=keep.get(VIEW_STORE+EID);
     let early=false; /* 서버 응답 전에 실제 모임 정보(저장된 화면이나 링크 요약)를 그렸는지 */
-    if(seen&&seen.res&&seen.at>Date.now()-30*864e5&&showView(seen.res)){early=true;document.documentElement.classList.remove('wait')}
+    if(seen&&seen.res&&seen.at>Date.now()-30*864e5&&showView(seen.res)){early=true;document.documentElement.classList.remove('wait');showResult()}
     else if(QS.get('i')||(pre&&pre.i)){ /* 처음 여는 링크: 링크에 담긴 요약으로 카드와 일시·장소를 먼저 그린다. 명단은 서버 응답 뒤에 */
       const ev=snapEvent(QS.get('i')||pre.i);
       if(ev){early=true;applyEvent(ev);if(closed)lockForm();document.documentElement.classList.remove('wait')}
@@ -896,7 +913,7 @@ if(LIVE){
       if(sendSeq>0&&res&&res.ok){const ev=parseEvent(res.event);if(ev)applyEvent(ev);document.documentElement.classList.remove('wait');return}
       if(!showView(res)){lost(res.error||'모임 정보를 읽지 못했어요.');keep.set(VIEW_STORE+EID,null);return}
       remember(res);
-      document.documentElement.classList.remove('wait');
+      document.documentElement.classList.remove('wait');showResult();
       if(b){ /* 로그인하고 돌아왔으면 카드를 건너뛰고 폼으로, 적어 둔 답이 있으면 이어서 보낸다 */
         showDone(false);
         setStage('open');render();
