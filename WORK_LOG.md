@@ -549,7 +549,7 @@
 | 브랜치 | `feature/reopen-last-event (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 2 files changed, +31 / -3 |
-| 커밋 | `-` |
+| 커밋 | `fce7077` |
 
 ### 요청
 - 손님이 모임 링크의 쿼리 파라미터(?e=…)를 지우고 사이트 주소만으로 들어와도 그 모임 페이지로 열리게.
