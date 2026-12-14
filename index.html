@@ -133,7 +133,6 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .wall p{margin:0;font-size:15px}
 .fine{color:var(--soft);font-size:13px;margin:0}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
-.saving{margin:4px 0 0;font-size:13px;color:var(--soft)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;width:max-content;max-width:calc(100% - 32px)}
 .toast.on{transform:translate(-50%,0)}
 h1,.note{white-space:pre-line}
@@ -254,7 +253,7 @@ body.noscroll{overflow:hidden}
       </form>
       <div class="done" id="done" hidden>
         <div class="dface" id="dface"></div>
-        <div><p class="dt" id="dtitle"></p><p id="dsub"></p><p class="saving" id="saving" role="status" hidden>저장하는 중이에요…</p><button type="button" class="ghost" id="edit">답변 바꾸기</button></div>
+        <div><p class="dt" id="dtitle"></p><p id="dsub"></p><button type="button" class="ghost" id="edit">답변 바꾸기</button></div>
       </div>
     </section>
 
@@ -515,7 +514,7 @@ function send(ans,retried){
   const seq=++sendSeq,before={guests,me};
   const mine={n:ans.n,s:ans.s,m:ans.m||'',mine:true,p:okPhoto(login.p)||(me&&me.p)||''};
   guests=[mine,...guests.filter(g=>!g.mine)];me=mine;state='ok';
-  finish();$('saving').hidden=false;
+  finish(); /* 저장(Apps Script 3초 안팎)은 뒤에서. 기다리는 표시는 두지 않고, 실패할 때만 되돌리고 알린다 */
   const undo=msg=>{
     if(seq!==sendSeq)return;
     guests=before.guests;me=before.me;
@@ -523,7 +522,8 @@ function send(ans,retried){
     err(msg);requestAnimationFrame(()=>$('rsvp').scrollIntoView({behavior:smooth(),block:'start'}));
   };
   /* text/plain 본문이라 CORS 사전 요청 없이 Apps Script로 바로 간다 */
-  fetch(API,{method:'POST',body:JSON.stringify({e:EID,id:myId,t:login.t,...ans})})
+  /* keepalive: 저장이 끝나기 전에 손님이 창을 닫거나 다른 앱으로 가도 요청이 끝까지 간다 */
+  fetch(API,{method:'POST',keepalive:true,body:JSON.stringify({e:EID,id:myId,t:login.t,...ans})})
     .then(x=>x.json())
     .then(res=>{
       if(!res.ok&&res.login){setLogin(null);if(!retried&&seq===sendSeq){goLogin(ans);return}undo(res.error);return} /* 로그인이 만료됐으면 한 번만 다시 로그인하고 이어서 보낸다 */
@@ -533,7 +533,7 @@ function send(ans,retried){
       take(res);remember(res);render();if(me)showDone(true);
     })
     .catch(()=>undo('저장하지 못했어요. 인터넷 연결을 확인하고 다시 보내 주세요'))
-    .finally(()=>{if(seq===sendSeq)$('saving').hidden=true;showLogin()});
+    .finally(()=>showLogin());
 }
 $('edit').addEventListener('click',()=>{
   $('nm').value=me.n;$('msg').value=me.m||'';pick=me.s;
@@ -682,7 +682,7 @@ function finishLogin(){
   if(!want||want!==OAUTH.state.split('.')[0])return Promise.resolve(done(false,'로그인을 확인하지 못했어요. 보내기를 다시 눌러 주세요'));
   /* 속도: 적어 둔 답을 로그인 요청에 같이 실어 보내서, 로그인과 저장을 한 번에 끝낸다 */
   const answer=mine&&L[mine.s]?{e:EID,id:myId,n:mine.n,s:mine.s,m:mine.m||''}:null;
-  return fetch(API,{method:'POST',body:JSON.stringify({action:'kakao',code:OAUTH.code,redirect:location.origin+'/',...(answer?{answer}:{})})})
+  return fetch(API,{method:'POST',keepalive:true,body:JSON.stringify({action:'kakao',code:OAUTH.code,redirect:location.origin+'/',...(answer?{answer}:{})})})
     .then(x=>x.json())
     .then(res=>{
       if(!res.ok)return done(false,res.error||'카카오 로그인을 마치지 못했어요');
@@ -837,7 +837,7 @@ if(LIVE){
       me={n:pre.n,s:pre.s,m:pre.m||'',mine:true};
       guests=[me,...guests.filter(g=>!g.mine)];
       document.documentElement.classList.remove('wait');
-      showDone(true);setStage('done');render();$('saving').hidden=false;
+      showDone(true);setStage('done');render();
       const r=$('go').getBoundingClientRect();burst(pre.s,r.left+r.width/2,r.top+r.height/2);
     }else preOk=false; /* 미리 보여주지 않았다 */
     const F=window.FIRST,first=F&&F.e===EID&&F.id===myId?F.p:window.loadView(API,EID,myId);
@@ -849,7 +849,6 @@ if(LIVE){
       remember(res);
       document.documentElement.classList.remove('wait');
       if(b){ /* 로그인하고 돌아왔으면 카드를 건너뛰고 폼으로, 적어 둔 답이 있으면 이어서 보낸다 */
-        $('saving').hidden=true;
         showDone(false);
         setStage('open');render();
         if(b.msg){err(b.msg);if(preOk)toast('저장하지 못했어요. 아래에서 다시 보내 주세요');requestAnimationFrame(()=>$('rsvp').scrollIntoView({behavior:smooth(),block:'start'}))}
