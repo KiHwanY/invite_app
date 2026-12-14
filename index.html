@@ -133,7 +133,7 @@ button:disabled,input:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .wall p{margin:0;font-size:15px}
 .fine{color:var(--soft);font-size:13px;margin:0}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;width:max-content;max-width:calc(100% - 32px)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:50;width:max-content;max-width:calc(100% - 32px)}
 .toast.on{transform:translate(-50%,0)}
 h1,.note{white-space:pre-line}
 .duo[hidden]{display:none}
@@ -159,6 +159,18 @@ h1,.note{white-space:pre-line}
 .ed-sub{color:var(--soft);margin:6px 0 16px;font-size:15px}
 .ed-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
 .hint{font-weight:400;color:var(--soft);font-size:13px}
+/* 장소 검색 (주최자 페이지 admin.html 과 같은 모양) */
+.find{display:flex;gap:8px;margin-bottom:16px}
+.find input{margin:0}
+.find .ghost{min-height:48px;flex:none}
+.places{margin:-6px 0 16px;border:2px solid var(--plum);border-radius:16px;background:var(--field);overflow:hidden}
+.phead{margin:0;padding:8px 14px;font-size:13px;color:var(--soft);border-bottom:2px solid var(--line)}
+.places ul{list-style:none;margin:0;padding:0;max-height:300px;overflow-y:auto}
+.places li+li{border-top:1px solid var(--line)}
+.places button{display:grid;gap:1px;width:100%;text-align:left;padding:10px 14px;border:0;background:none;color:var(--ink);font:inherit;cursor:pointer}
+.places button:hover,.places button:focus-visible{background:color-mix(in srgb,var(--but) 35%,var(--field))}
+.places b{font-weight:700;font-size:15px}
+.places small{color:var(--soft);font-size:13px;line-height:1.4}
 body.noscroll{overflow:hidden}
 @media(max-width:600px){.ed-row{grid-template-columns:minmax(0,1fr)}}
 @keyframes rise{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
@@ -288,21 +300,28 @@ body.noscroll{overflow:hidden}
     <form id="edForm" novalidate hidden>
       <p class="ed-sub" id="edMode"></p>
       <label for="eHost">주최자 <span class="hint">& 로 나누면 두 사람 아바타</span></label>
-      <input id="eHost" maxlength="30">
+      <input id="eHost" maxlength="30" placeholder="예: 민준 & 서연">
       <label for="eTitle">제목 <span class="hint">줄바꿈 그대로 보여요</span></label>
-      <textarea id="eTitle" rows="2" maxlength="60"></textarea>
+      <textarea id="eTitle" rows="2" maxlength="60" placeholder="예: 서연 회사 동기 모임"></textarea>
       <div class="ed-row">
         <div><label for="eWhen">일시</label><input id="eWhen" type="datetime-local"></div>
         <div><label for="eDl">응답 마감 <span class="hint">비우면 7일 전</span></label><input id="eDl" type="date"></div>
       </div>
-      <label for="ePlace">장소</label>
-      <input id="ePlace" maxlength="40">
-      <label for="eAddr">주소 <span class="optl">(선택)</span></label>
+      <label for="ePlace">장소 <span class="hint">가게 이름으로 검색하면 주소와 지도 링크가 채워져요</span></label>
+      <div class="find">
+        <input id="ePlace" maxlength="40" placeholder="예: 성수동 소반" enterkeyhint="search" autocomplete="off">
+        <button type="button" class="ghost" id="findGo">검색</button>
+      </div>
+      <div class="places" id="places" hidden>
+        <p class="phead" id="pHead" role="status"></p>
+        <ul id="pList"></ul>
+      </div>
+      <label for="eAddr">주소 <span class="hint">검색으로 채워지고, 직접 고쳐도 돼요</span></label>
       <input id="eAddr" maxlength="80">
       <label for="eMap">지도 링크 <span class="hint">비우면 장소·주소로 네이버 지도 검색</span></label>
-      <input id="eMap" type="url" maxlength="300" placeholder="https://naver.me/...">
+      <input id="eMap" type="url" maxlength="300" placeholder="https://place.map.kakao.com/...">
       <label for="eNote">안내 문구</label>
-      <textarea id="eNote" rows="4" maxlength="500"></textarea>
+      <textarea id="eNote" rows="4" maxlength="500" placeholder="예: 청첩장은 직접 건네고 싶어서 작은 자리를 마련했어요."></textarea>
       <p class="err" id="edErr" role="alert"></p>
       <button class="go" id="edSave" type="submit">저장하기</button>
     </form>
@@ -764,9 +783,39 @@ function showEdForm(){
   $('eHost').value=EV.host;$('eTitle').value=EV.title;
   $('eWhen').value=ymdhm(EV.when);$('eDl').value=ymd(EV.deadline);
   $('ePlace').value=EV.place;
-  $('eAddr').value=EV.address;$('eMap').value=EV.map;$('eNote').value=EV.note;
+  $('eAddr').value=EV.address;$('eMap').value=EV.map;$('eNote').value=EV.note;closePlaces();
   $('eHost').focus();
 }
+/* 카카오 장소 검색 (주최자 페이지와 같은 동작). 키는 Apps Script 에만 있고, 주최자 비밀번호가 맞아야 검색된다 */
+let places=[],findSeq=0;
+function closePlaces(){$('places').hidden=true;places=[];findSeq++}
+function findPlace(){
+  const q=$('ePlace').value.trim();
+  if(!q){$('ePlace').focus();return}
+  const seq=++findSeq,b=$('findGo');
+  $('places').hidden=false;$('pList').innerHTML='';
+  if(!LIVE){$('pHead').textContent='데모 모드에서는 장소 검색을 쓸 수 없어요. 주소를 직접 적어 주세요';return}
+  b.disabled=true;b.textContent='찾는 중…';$('pHead').textContent=`"${q}" 찾는 중이에요`;
+  fetch(API,{method:'POST',body:JSON.stringify({action:'place',key:edKey,q})})
+    .then(x=>x.json())
+    .then(res=>{
+      if(seq!==findSeq)return;
+      if(res.auth===false){closePlaces();edKey='';$('edKey').hidden=false;$('edForm').hidden=true;$('edKeyErr').textContent=res.error;$('edPw').focus();return}
+      places=res.ok?res.places||[]:[];
+      $('pHead').textContent=!res.ok?res.error||'장소를 찾지 못했어요':places.length?'맞는 곳을 골라 주세요':'찾는 곳이 없어요. 이름을 바꿔 보거나 주소를 직접 적어 주세요';
+      $('pList').innerHTML=places.map((p,i)=>`<li><button type="button" data-i="${i}"><b>${esc(p.name)}</b><small>${esc([p.category,p.address].filter(Boolean).join(' · '))}</small></button></li>`).join('');
+    })
+    .catch(()=>{if(seq===findSeq)$('pHead').textContent='인터넷 연결을 확인해 주세요'})
+    .finally(()=>{b.disabled=false;b.textContent='검색'});
+}
+$('findGo').addEventListener('click',findPlace);
+$('ePlace').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();findPlace()}});
+$('pList').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-i]');if(!b)return;
+  const p=places[Number(b.dataset.i)];if(!p)return;
+  $('ePlace').value=String(p.name||'').slice(0,40);$('eAddr').value=String(p.address||'').slice(0,80);$('eMap').value=String(p.map||'');
+  closePlaces();toast('주소와 지도 링크를 채웠어요');$('eNote').focus();
+});
 $('edClose').addEventListener('click',closeEditor);
 $('ed').addEventListener('click',e=>{if(e.target===$('ed'))closeEditor()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ed').hidden)closeEditor()});
