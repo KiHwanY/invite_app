@@ -27,7 +27,12 @@ if(window.INVITE_API){
   document.documentElement.classList.add('wait');
   /* 속도: 모임 정보 요청을 글꼴·스타일보다 먼저 시작한다. 본문 스크립트는 이 요청(window.FIRST)을 이어받는다 */
   try{
-    const q=new URLSearchParams(location.search);
+    let q=new URLSearchParams(location.search);
+    /* 주소 뒤(?e=…)를 지우고 들어오면, 이 기기에서 마지막으로 본 모임으로 연다. 본 적이 없으면 그대로(링크 확인 안내) */
+    if(!q.get('e')&&!q.has('state')){
+      const last=localStorage.getItem('rsvp-last-event');
+      if(last&&/^[A-Za-z0-9_-]{1,40}$/.test(last)){history.replaceState(null,'',location.pathname+'?e='+encodeURIComponent(last)+location.hash);q=new URLSearchParams(location.search)}
+    }
     const e=q.get('e')||(q.has('state')&&(q.has('code')||q.has('error'))?(q.get('state')||'').split('.').slice(1).join('.'):'');
     let id=localStorage.getItem('rsvp-id-v1');
     if(!id){id=crypto.randomUUID();localStorage.setItem('rsvp-id-v1',id)}
@@ -753,7 +758,8 @@ if(RESULT){
   $('wrap').classList.add('result');setStage('done');
   try{history.scrollRestoration='manual'}catch(e){} /* 새로고침해도 맨 위로 되돌리지 않고 명단으로 */
 }
-const remember=res=>{if(EID&&res&&res.ok)keep.set(VIEW_STORE+EID,{at:Date.now(),res})};
+const LAST_STORE='rsvp-last-event'; /* 마지막으로 본 모임 id (주소 뒤를 지우고 들어올 때 이 모임으로 연다) */
+const remember=res=>{if(EID&&res&&res.ok){keep.set(VIEW_STORE+EID,{at:Date.now(),res});try{localStorage.setItem(LAST_STORE,EID)}catch(e){}}};
 
 function lockForm(){
   closed=true;
@@ -911,7 +917,10 @@ if(LIVE){
     .then(([res,b])=>{
       /* 명단이 오기 전에 이미 보냈으면, 보낸 답이 빠진 옛 명단으로 덮지 않는다 (보내기 응답이 새 명단을 준다) */
       if(sendSeq>0&&res&&res.ok){const ev=parseEvent(res.event);if(ev)applyEvent(ev);document.documentElement.classList.remove('wait');return}
-      if(!showView(res)){lost(res.error||'모임 정보를 읽지 못했어요.');keep.set(VIEW_STORE+EID,null);return}
+      if(!showView(res)){
+        lost(res.error||'모임 정보를 읽지 못했어요.');keep.set(VIEW_STORE+EID,null);
+        try{if(localStorage.getItem(LAST_STORE)===EID)localStorage.removeItem(LAST_STORE)}catch(e){} /* 지워진 모임이면 다음엔 다시 열지 않는다 */
+        return}
       remember(res);
       document.documentElement.classList.remove('wait');showResult();
       if(b){ /* 로그인하고 돌아왔으면 카드를 건너뛰고 폼으로, 적어 둔 답이 있으면 이어서 보낸다 */
