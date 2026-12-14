@@ -568,7 +568,7 @@
 | 브랜치 | `docs/mask-personal-info (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 1 files changed, +3 / -3 |
-| 커밋 | `-` |
+| 커밋 | `109e4ae` |
 
 ### 요청
 - 블로그 글에 저장소 링크를 걸기 전에, 작업 로그에 남은 개인 정보를 정리해 달라는 요청.
