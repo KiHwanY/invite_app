@@ -80,11 +80,22 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .resp>p{margin:0 0 8px;font-size:13px;color:var(--soft)}
 .resp .kp{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:-5px;margin-right:6px;border:1.5px solid var(--plum)}
 .resp ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.resp li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:baseline;font-size:14px}
+.resp li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;font-size:14px}
+.rhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+.rhead p{margin:0;font-size:13px;color:var(--soft);flex:1 1 220px}
+.ghost.sm{min-height:32px;padding:0 12px;font-size:13px;border-width:2px}
+.ghost.danger{color:var(--tom);border-color:var(--tom)}
+.ghost.danger:hover{background:color-mix(in srgb,var(--tom) 14%,var(--panel))}
+.x{border:0;background:none;color:var(--soft);font:500 13px 'Noto Sans KR',sans-serif;cursor:pointer;padding:2px 4px;border-radius:8px;text-decoration:underline;text-underline-offset:3px}
+.x:hover{color:var(--tom)}
+.hidbox{list-style:none}
+.hidbox summary{cursor:pointer;color:var(--soft);font-weight:700;font-size:15px;padding:6px 2px;width:max-content}
+.hidbox .events{margin-top:10px}
+.ev.hid{opacity:.75;box-shadow:none;border-style:dashed}
 .st{font-size:12px;font-weight:700;padding:0 8px;border-radius:999px;border:2px solid var(--plum);background:color-mix(in srgb,var(--c) 40%,var(--panel));white-space:nowrap}
 .kn{color:var(--soft);font-size:13px;margin-left:4px}
 .kn.none{font-style:italic}
-.rm{grid-column:2;color:var(--soft);font-size:13px}
+.rm{grid-column:2/4;color:var(--soft);font-size:13px}
 .empty{color:var(--soft);text-align:center;padding:28px 0}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:500;transition:transform .3s cubic-bezier(.34,1.56,.64,1);z-index:30;width:max-content;max-width:calc(100% - 32px)}
 .toast.on{transform:translate(-50%,0)}
@@ -238,13 +249,12 @@ const snap=ev=>b64url(JSON.stringify([ev.host||'',ev.title||'',Math.floor(new Da
 /* 초대장 보기(주최자용)는 &view=result 를 붙여 응답 폼 없이 바로 명단(결과)을 연다. 손님에게 보내는 링크(복사·공유)에는 붙이지 않는다 */
 const link=ev=>new URL('/?e='+encodeURIComponent(ev.id)+'&i='+snap(ev),location.href).href;
 
-function drawList(){
-  const now=new Date();
-  $('events').innerHTML=events.length?events.map(ev=>{
-    const w=new Date(ev.when),dl=new Date(ev.deadline),c=ev.count||{};
-    const past=w<now,closed=dl<now;
-    const head=String(ev.title||'제목 없음').split('\n')[0];
-    return `<li class="ev${past?' past':''}${ev.id===fresh?' new':''}${editing&&editing.id===ev.id?' cur':''}" data-id="${esc(ev.id)}">
+/* 모임 카드 한 장. 숨긴 모임(ev.hidden)은 아래 "숨긴 모임" 상자에 들어가고, 거기서만 삭제할 수 있다 (실수로 지우지 않게 두 단계) */
+function card(ev,now){
+  const w=new Date(ev.when),dl=new Date(ev.deadline),c=ev.count||{};
+  const past=w<now,closed=dl<now;
+  const head=headOf(ev);
+  return `<li class="ev${ev.hidden?' hid':''}${past?' past':''}${ev.id===fresh?' new':''}${editing&&editing.id===ev.id?' cur':''}" data-id="${esc(ev.id)}">
       <div class="edate"><b>${w.getMonth()+1}.${w.getDate()}</b><small>${WD[w.getDay()]} ${clock(w)}</small></div>
       <div>
         <h3>${esc(head)}</h3>
@@ -257,11 +267,19 @@ function drawList(){
           <button type="button" class="ghost" data-act="copy">링크 복사</button>
           <a class="ghost" href="${esc(link(ev)+'&view=result')}" target="_blank" rel="noopener">초대장 보기</a>
           <button type="button" class="ghost" data-act="resp" aria-expanded="${openResp.has(ev.id)}">${openResp.has(ev.id)?'응답 닫기':'응답 보기'}</button>
-          <button type="button" class="ghost" data-act="edit">수정</button>
+          ${ev.hidden?`<button type="button" class="ghost" data-act="unhide">다시 보이기</button>
+          <button type="button" class="ghost danger" data-act="del">삭제</button>`:`<button type="button" class="ghost" data-act="edit">수정</button>
+          <button type="button" class="ghost" data-act="hide">숨기기</button>`}
         </div>
         ${openResp.has(ev.id)?`<div class="resp">${respHtml(ev.id)}</div>`:''}
       </div></li>`;
-  }).join(''):listReady?'<li class="empty">아직 모임이 없어요. 왼쪽에서 첫 모임을 만들어 보세요.</li>':'<li class="empty">불러오는 중이에요</li>';
+}
+let hidOpen=false;
+function drawList(){
+  const now=new Date(),shown=events.filter(ev=>!ev.hidden),hid=events.filter(ev=>ev.hidden);
+  $('events').innerHTML=(shown.length?shown.map(ev=>card(ev,now)).join(''):!listReady?'<li class="empty">불러오는 중이에요</li>':hid.length?'<li class="empty">보이는 모임이 없어요. 숨긴 모임은 아래에 있어요.</li>':'<li class="empty">아직 모임이 없어요. 왼쪽에서 첫 모임을 만들어 보세요.</li>')
+    +(hid.length?`<li class="hidbox"><details id="hid"${hidOpen?' open':''}><summary>숨긴 모임 ${hid.length}개</summary><p class="meta">주최자 목록에서만 숨겨요. 보낸 링크는 그대로 열려요.</p><ul class="events">${hid.map(ev=>card(ev,now)).join('')}</ul></details></li>`:'');
+  const d=$('hid');if(d)d.addEventListener('toggle',()=>{hidOpen=d.open});
 }
 
 function copy(text){
@@ -269,6 +287,7 @@ function copy(text){
   const fail=()=>window.prompt('아래 링크를 복사해 주세요',text);
   try{navigator.clipboard.writeText(text).then(ok,fail)}catch(e){fail()}
 }
+const headOf=ev=>String(ev.title||'제목 없음').split('\n')[0];
 $('events').addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;
   const ev=events.find(x=>x.id===b.closest('.ev').dataset.id);if(!ev)return;
@@ -276,8 +295,69 @@ $('events').addEventListener('click',e=>{
   if(act==='copy')copy(link(ev));
   else if(act==='share')share(ev);
   else if(act==='resp')toggleResp(ev.id);
-  else startEdit(ev);
+  else if(act==='edit')startEdit(ev);
+  else if(act==='hide'||act==='unhide')hideEvent(ev,act==='hide',b);
+  else if(act==='del')deleteEvent(ev,b);
+  else if(act==='delr')deleteResp(ev,b.dataset.rid,b);
+  else if(act==='csv')downloadCsv(ev);
 });
+
+/* 주최자 목록 정리: 숨기기는 목록에서만 빼고(링크는 그대로), 삭제는 모임과 응답을 시트에서 지운다 */
+const busy=(b,t)=>{b.disabled=true;b.textContent=t};
+const fail=e=>{if(e.message!=='auth')toast('인터넷 연결을 확인하고 다시 시도해 주세요');drawList()};
+function hideEvent(ev,hidden,b){
+  busy(b,hidden?'숨기는 중…':'꺼내는 중…');
+  call('hide',{e:ev.id,hidden})
+    .then(res=>{
+      if(!res.ok||!Array.isArray(res.events)){toast(res.error||'바꾸지 못했어요');drawList();return}
+      if(hidden){openResp.delete(ev.id);if(editing&&editing.id===ev.id)resetForm()}
+      setEvents(res.events);
+      toast(hidden?'모임을 숨겼어요. 목록 아래 "숨긴 모임"에서 다시 볼 수 있어요':'모임을 다시 목록에 보여요');
+    })
+    .catch(fail);
+}
+function deleteEvent(ev,b){
+  const c=ev.count||{},n=(c.yes||0)+(c.maybe||0)+(c.no||0);
+  if(!confirm(`'${headOf(ev)}' 모임을 지울까요?\n\n응답 ${n}개도 함께 지워지고, 보낸 초대 링크는 더 이상 열리지 않아요. 되돌릴 수 없어요.`))return;
+  busy(b,'지우는 중…');
+  call('delEvent',{e:ev.id})
+    .then(res=>{
+      if(!res.ok||!Array.isArray(res.events)){toast(res.error||'지우지 못했어요');drawList();return}
+      openResp.delete(ev.id);delete respCache[ev.id];
+      if(editing&&editing.id===ev.id)resetForm();
+      setEvents(res.events);toast('모임을 지웠어요');
+    })
+    .catch(fail);
+}
+function deleteResp(ev,rid,b){
+  const x=(respCache[ev.id]||[]).find(r=>r.rid===rid);if(!x)return;
+  if(!confirm(`'${x.n}' 님의 응답을 지울까요?\n\n손님 명단에서도 사라지고 되돌릴 수 없어요. 손님은 다시 응답할 수 있어요.`))return;
+  busy(b,'지우는 중…');
+  call('delResponse',{e:ev.id,rid})
+    .then(res=>{
+      if(!res.ok){toast(res.error||'지우지 못했어요');if(res.responses)respCache[ev.id]=res.responses;drawList();return}
+      respCache[ev.id]=res.responses||[];
+      if(Array.isArray(res.events))setEvents(res.events);else drawList();
+      toast('응답을 지웠어요');
+    })
+    .catch(fail);
+}
+
+/* 응답 명단 CSV 내려받기 (엑셀에서 한글이 깨지지 않게 BOM 을 붙인다). 받은 응답만으로 이 기기에서 만든다 */
+function downloadCsv(ev){
+  const r=respCache[ev.id];if(!Array.isArray(r)||!r.length)return;
+  /* = + - @ 로 시작하면 엑셀이 수식으로 읽으므로 앞에 ' 를 붙인다 */
+  const cell=v=>{let t=String(v==null?'':v);if(/^[=+\-@\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
+  const when=t=>{const d=t?new Date(t):null;return d&&!isNaN(d)?`${ymd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`:''};
+  const rows=[['상태','이름','카카오 이름','한마디','응답 시각'],...r.map(x=>[(SL[x.s]||SL.maybe)[0],x.n,x.kn||'(로그인 전 응답)',x.m||'',when(x.t)])];
+  const blob=new Blob(['\ufeff'+rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`${headOf(ev).replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,30)||'모임'}_응답_${ymd(new Date()).replace(/-/g,'')}.csv`;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast('응답 명단을 CSV 로 내려받았어요');
+}
 
 /* 응답 보기: 손님이 적은 이름 옆에 카카오 이름을 같이 보여준다 (이 화면과 시트에서만 보인다) */
 const openResp=new Set(),respCache={};
@@ -289,9 +369,9 @@ function respHtml(id){
   if(r===undefined)return '<p>불러오는 중이에요</p>';
   if(r===null)return '<p>응답을 불러오지 못했어요. 응답 닫기 후 다시 눌러 주세요</p>';
   if(!r.length)return '<p>아직 응답이 없어요</p>';
-  return `<p>손님 명단에는 적은 이름과 카카오 프로필 사진이 보이고, 카카오 이름은 여기서만 보여요.</p><ul>${r.map(x=>{
+  return `<div class="rhead"><p>손님 명단에는 적은 이름과 카카오 프로필 사진이 보이고, 카카오 이름은 여기서만 보여요.</p><button type="button" class="ghost sm" data-act="csv">CSV 내려받기</button></div><ul>${r.map(x=>{
     const [l,c]=SL[x.s]||SL.maybe,t=x.t?new Date(x.t):null,ph=okPhoto(x.p);
-    return `<li><span class="st" style="--c:${c}">${l}</span><span>${ph?`<img class="kp" src="${esc(ph)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">`:''}<b>${esc(x.n)}</b>${x.kn?`<span class="kn">카카오 ${esc(x.kn)}</span>`:'<span class="kn none">로그인 전 응답</span>'}${t?`<span class="kn">· ${t.getMonth()+1}/${t.getDate()}</span>`:''}</span>${x.m?`<span class="rm">“${esc(x.m)}”</span>`:''}</li>`;
+    return `<li><span class="st" style="--c:${c}">${l}</span><span>${ph?`<img class="kp" src="${esc(ph)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">`:''}<b>${esc(x.n)}</b>${x.kn?`<span class="kn">카카오 ${esc(x.kn)}</span>`:'<span class="kn none">로그인 전 응답</span>'}${t?`<span class="kn">· ${t.getMonth()+1}/${t.getDate()}</span>`:''}</span>${x.rid?`<button type="button" class="x" data-act="delr" data-rid="${esc(x.rid)}" aria-label="${esc(x.n)} 응답 지우기">지우기</button>`:'<span></span>'}${x.m?`<span class="rm">“${esc(x.m)}”</span>`:''}</li>`;
   }).join('')}</ul>`;
 }
 function toggleResp(id){
