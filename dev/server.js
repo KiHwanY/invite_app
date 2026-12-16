@@ -122,11 +122,14 @@ function run(fn) {
     const rows = data[name];
     return {
       appendRow: r => { rows.push(r.map(toCell)); dirty = true; },
+      deleteRows: (row, n) => { rows.splice(row - 1, n); dirty = true; },
       getLastRow: () => rows.length,
       setFrozenRows() {},
       getRange: (row, col, nr, nc) => ({
         getValues: () => rows.slice(row - 1, row - 1 + nr).map(r => Array.from({ length: nc }, (_, i) => fromCell(r[col - 1 + i]))),
         setValues: v => { v.forEach((r, i) => { rows[row - 1 + i] = r.map(toCell); }); dirty = true; },
+        // 값 비우기. 실제 시트처럼 내용 없는 끝줄은 getLastRow 에 잡히지 않게 잘라낸다
+        clearContent: () => { for (let i = 0; i < nr; i++) if (rows[row - 1 + i]) rows[row - 1 + i] = []; while (rows.length && rows[rows.length - 1].every(v => v === '' || v == null)) rows.pop(); dirty = true; },
       }),
     };
   };

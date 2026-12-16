@@ -21,7 +21,11 @@
  * - POST {action:'edit', e, key, id, event:{...}, list?} : 모임 정보 수정. 저장 후 GET 과 같은 형태로 돌려준다.
  *   list:true 면 주최자 페이지용 모임 목록(events)도 같이 준다.
  * - POST {action:'place', key, q}                : 카카오 장소 검색. 가게 이름으로 주소와 카카오맵 링크를 찾는다.
- * - POST {action:'responses', key, e}           : 그 모임의 응답과 카카오 이름·프로필 사진(주최자만 본다).
+ * - POST {action:'responses', key, e}           : 그 모임의 응답과 카카오 이름·프로필 사진(주최자만 본다). 줄마다 지울 때 쓰는 rid 가 있다.
+ * - POST {action:'delResponse', key, e, rid}    : 응답 한 줄 지우기. 남은 응답(responses)과 모임 목록(events)을 돌려준다.
+ * - POST {action:'hide', key, e, hidden}        : 주최자 목록에서 모임 숨기기/다시 보이기 (손님 링크는 그대로 열린다).
+ *   숨긴 모임 id 는 시트가 아니라 스크립트 속성 HIDDEN_EVENTS 에 둔다 (시트 열을 늘리지 않으려고).
+ * - POST {action:'delEvent', key, e}             : 모임과 그 모임의 응답을 시트에서 모두 지운다. 보낸 링크는 더 이상 열리지 않는다.
  * - 기기 id 와 다른 모임의 정보는 절대 내보내지 않는다.
  *
  * 주최자 비밀번호: 프로젝트 설정 > 스크립트 속성에 EDIT_KEY 를 8자 이상으로 넣는다.
@@ -45,7 +49,7 @@ const EVENT_HEAD = ['id', '주최자', '제목', '일시', '장소', '주소', '
 const RESP_HEAD = ['기기 id', '모임 id', '이름', '상태', '동반', '한마디', '수정 시각', '카카오 id', '카카오 이름', '카카오 사진'];
 const STATUS = { yes: '갈게요', maybe: '고민 중', no: '못 가요' };
 const DEADLINE_DAYS_BEFORE = 7; // '응답 마감'을 비워두면 모임 7일 전 밤 11:59 까지
-const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit', 'place', 'responses'];
+const ADMIN_ACTIONS = ['unlock', 'list', 'create', 'edit', 'place', 'responses', 'delResponse', 'hide', 'delEvent'];
 const LOGIN_DAYS = 180; // 로그인 토큰 유효 기간
 const ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // 헷갈리는 l, o, 0, 1 은 뺀다
 const CACHE_SEC = 300; // 시트 읽기 캐시 유지 시간(초)
@@ -107,6 +111,9 @@ function doPost(e) {
     if (body.action === 'create') return out_(createEvent_(body.event));
     if (body.action === 'place') return out_(searchPlace_(body.q));
     if (body.action === 'responses') return out_(listResponses_(String(body.e || '')));
+    if (body.action === 'delResponse') return out_(deleteResponse_(String(body.e || ''), String(body.rid || '')));
+    if (body.action === 'hide') return out_(hideEvent_(String(body.e || ''), body.hidden !== false));
+    if (body.action === 'delEvent') return out_(deleteEvent_(String(body.e || '')));
     const target = event_(String(body.e || ''));
     if (!target) return out_({ ok: false, error: '모임을 찾을 수 없어요' });
     const who = verifyToken_(body.t);
@@ -233,6 +240,7 @@ function listResponses_(eid) {
       t: toDate_(r[6]) ? toDate_(r[6]).toISOString() : '',
       kn: String(r[8] || ''),
       p: photo_(r[9]),
+      rid: rowId_(r),
     }));
   rows.sort((a, b) => (b.t > a.t ? 1 : b.t < a.t ? -1 : 0));
   return { ok: true, responses: rows };
@@ -287,6 +295,91 @@ function eventRow_(eid, raw) {
 }
 
 // 모임 한 줄을 화면에서 보낸 값으로 바꾼다. id 는 바꾸지 않는다.
+// 응답 줄을 가리키는 값: 기기 id + 카카오 id. (카카오 계정, 모임) 마다, 로그인 전 응답은 (기기, 모임) 마다 한 줄이라 모임 안에서 겹치지 않는다.
+function rowId_(r) {
+  return String(r[0]) + '|' + String(r[7] || '');
+}
+
+// 시트에서 drop(r) 이 true 인 줄을 지운다. 이어진 줄은 한 번에 지우고, 아래쪽부터 지워서 줄 번호가 밀리지 않게 한다.
+// 시트는 고정되지 않은 줄을 모두 지울 수 없어서(머리글만 남는 경우) 그때는 값만 비운다.
+function deleteRows_(sh, rows, drop) {
+  if (rows.length && rows.every(drop)) {
+    sh.getRange(2, 1, rows.length, rows[0].length).clearContent();
+    return rows.length;
+  }
+  let n = 0;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (!drop(rows[i])) continue;
+    let j = i;
+    while (j > 0 && drop(rows[j - 1])) j--;
+    sh.deleteRows(j + 2, i - j + 1);
+    n += i - j + 1;
+    i = j;
+  }
+  return n;
+}
+
+function deleteResponse_(eid, rid) {
+  if (!event_(eid)) return { ok: false, error: '모임을 찾을 수 없어요' };
+  if (!rid) return { ok: false, error: '잘못된 요청이에요' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = sheet_(RESP_SHEET, RESP_HEAD);
+    const n = deleteRows_(sh, rows_(sh, RESP_HEAD.length), r => String(r[1]) === eid && rowId_(r) === rid);
+    if (!n) return { ok: false, error: '이미 지워진 응답이에요' };
+    dropCache_();
+  } finally {
+    lock.releaseLock();
+  }
+  return Object.assign(listResponses_(eid), { events: listEvents_() });
+}
+
+// 숨긴 모임 id 목록 (스크립트 속성 HIDDEN_EVENTS, JSON 배열)
+function hiddenIds_() {
+  try {
+    const v = JSON.parse(PropertiesService.getScriptProperties().getProperty('HIDDEN_EVENTS') || '[]');
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch (err) {
+    return [];
+  }
+}
+function setHidden_(ids) {
+  PropertiesService.getScriptProperties().setProperty('HIDDEN_EVENTS', JSON.stringify(ids));
+}
+
+function hideEvent_(eid, hidden) {
+  if (!event_(eid)) return { ok: false, error: '모임을 찾을 수 없어요' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ids = hiddenIds_().filter(id => id !== eid);
+    if (hidden) ids.push(eid);
+    setHidden_(ids);
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true, events: listEvents_() };
+}
+
+function deleteEvent_(eid) {
+  if (!event_(eid)) return { ok: false, error: '모임을 찾을 수 없어요' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  let removed = 0;
+  try {
+    const rsh = sheet_(RESP_SHEET, RESP_HEAD);
+    removed = deleteRows_(rsh, rows_(rsh, RESP_HEAD.length), r => String(r[1]) === eid);
+    const esh = sheet_(EVENT_SHEET, EVENT_HEAD);
+    deleteRows_(esh, rows_(esh, EVENT_HEAD.length), r => String(r[0]).trim() === eid);
+    setHidden_(hiddenIds_().filter(id => id !== eid));
+    dropCache_();
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true, removed: removed, events: listEvents_() };
+}
+
 function editEvent_(ev, raw, id, k) {
   const made = eventRow_(ev.id, raw);
   if (made.error) return { ok: false, error: made.error };
@@ -364,11 +457,12 @@ function listEvents_() {
     const s = Object.keys(STATUS).find(k => STATUS[k] === String(r[3])) || 'maybe';
     c[s]++;
   });
+  const hidden = hiddenIds_();
   return data_(EVENT_SHEET, EVENT_HEAD)
     .map(r => parseEvent_(String(r[0]).trim(), r))
     .filter(Boolean)
     .sort((a, b) => a.when - b.when)
-    .map(ev => Object.assign(eventJson_(ev), { count: count[ev.id] || { yes: 0, maybe: 0, no: 0 } }));
+    .map(ev => Object.assign(eventJson_(ev), { count: count[ev.id] || { yes: 0, maybe: 0, no: 0 }, hidden: hidden.indexOf(ev.id) >= 0 }));
 }
 
 // k: 로그인한 카카오 계정 번호(없으면 ''). 있으면 그 계정의 응답과, 이 기기의 로그인 전 응답을 mine 으로 표시한다.
