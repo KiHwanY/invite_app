@@ -609,7 +609,7 @@
 | 브랜치 | `feature/admin-cleanup-csv (from main)` |
 | 작업 디렉터리 | `/Users/kihwan/invite_app` |
 | 변경 규모 | 7 files changed, +310 / -18 |
-| 커밋 | `-` |
+| 커밋 | `596789d` |
 
 ### 요청
 - 주최자 페이지에 응답 지우기, 모임 정리(숨기기·삭제), 응답 명단 CSV 내려받기를 한 브랜치에서 추가.
